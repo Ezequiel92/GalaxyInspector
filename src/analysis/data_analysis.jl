@@ -472,23 +472,15 @@ function daProfile(
 
     if !isnothing(y_log)
 
-        # Delete zeros and infinities
-        idxs = map(x->iszero(x) || isinf(x), profile)
-
-        deleteat!(x_axis, idxs)
-        deleteat!(profile, idxs)
-
-        y_axis = log10.(ustrip.(y_log, profile))
+        # Zeros and infinities -> NaN
+        y_axis = map(profile) do value
+            isfinite(value) ? log10(ustrip(y_log, value)) : NaN
+        end
 
     else
 
-        # Delete infinities
-        idxs = map(isinf, profile)
-
-        deleteat!(x_axis, idxs)
-        deleteat!(profile, idxs)
-
-        y_axis = profile
+        # Infinities -> NaN, with the units of the profile
+        y_axis = map(value -> isfinite(value) ? value : NaN * oneunit(value), profile)
 
     end
 
