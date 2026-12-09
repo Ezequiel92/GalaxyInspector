@@ -360,9 +360,9 @@ function computeR25(
 
     return map(zip(simulation_paths, slices)) do (sp, slice)
         dd = makeDataDict(sp, slice, request)
-        filterData!(dd; filter_function)
         translateData!(dd, translation...)
         rotateData!(dd, rotation...)
+        filterData!(dd; filter_function)
         computeR25(dd)
     end
 
