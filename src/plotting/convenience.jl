@@ -8097,6 +8097,650 @@ function compareCasey2026(
 end
 
 """
+    compareSun2022Profiles(
+        simulation_paths::Vector{String},
+        slices::Vector{Int};
+        <keyword arguments>
+    )::Nothing
+
+Plot four radial profiles in a 2x2 figure, comparing with the measurements from Sun et al. (2022) and Sun et al. (2023):
+
+  - Molecular-to-atomic ratio, ``R_\\mathrm{mol} = \\Sigma_\\mathrm{H2} / \\Sigma_\\mathrm{HI}`` (Sun et al. 2022).
+  - Molecular depletion time, ``\\tau_\\mathrm{dep} = \\Sigma_\\mathrm{H2} / \\Sigma_\\mathrm{SFR}`` (Sun et al. 2022).
+  - Stellar surface density, ``\\Sigma_\\star`` (Sun et al. 2022).
+  - Feedback yield, ``\\Upsilon_\\mathrm{fb} = P_\\mathrm{DE} / \\Sigma_\\mathrm{SFR}`` (Sun et al. 2023). See [`feedbackYield`](@ref).
+
+The profiles go from `R25_RANGE_SUN2022[1]` to `R25_RANGE_SUN2022[2]` (in units of ``R_{25}``), in bins of `RADIAL_BIN_SUN2022`, as the observations. Both gas masses include helium, as in Sun et al. (2022). For the feedback yield, the scale length of the stellar disc is fitted to ``\\Sigma_\\star`` between 0.3 and 0.95 ``R_{25}`` (beyond the bulge, see [`stellarScaleLength`](@ref)).
+
+!!! note
+
+    This method plots several simulations in one figure, `sun2022_profiles.png`.
+
+# Arguments
+
+  - `simulation_paths::Vector{String}`: Paths to the simulation directories, set in the code variable `OutputDir`. All the simulations will be plotted together.
+  - `slices::Vector{Int}`: Selects which snapshot to plot for each simulation, starts at 1 and is independent of the number in the file name. If every snapshot is present, the relation is `slice` = (number in filename) + 1.
+  - `output_path::String="."`: Path to the output folder.
+  - `trans_mode::Union{Symbol,Tuple{TranslationType,RotationType,Dict{Symbol,Vector{String}}}}=:all_box`: How to translate and rotate the cells/particles, before filtering with `filter_mode`. For options see [`selectTransformation`](@ref).
+  - `filter_mode::Union{Symbol,Tuple{Function,Dict{Symbol,Vector{String}}}}=:all`: Which cells/particles will be selected. For options see [`selectFilter`](@ref).
+  - `extra_filter::Function=filterNothing`: Filter function to be applied within [`daProfile`](@ref) after `trans_mode` and `filter_mode` are applied. See the required signature and examples in `./src/analysis/filters.jl`.
+  - `ff_request::Dict{Symbol,Vector{String}}=Dict{Symbol,Vector{String}}()`: Request dictionary for `extra_filter`.
+  - `ic_gens::Vector{<:Function}=[initialConditionFunction]`: Functions that generates a initial condition function for each of the ode components. Each must have the signature `ic_gen(data_dict::Dict, component::Symbol)::Union{Function,Nothing}`. See [`initialConditionFunction`](@ref) for an example.
+  - `r25s::Union{Vector{<:Unitful.Length},Nothing}=nothing`: R25 radius for each simulation. If set to `nothing`, it will be computed with [`computeR25`](@ref).
+  - `sim_labels::Union{Vector{<:AbstractString},Nothing}=basename.(simulation_paths)`: Labels for the plot legend, one per simulation. Set it to `nothing` if you don't want a legend for the simulations.
+  - `theme::Attributes=Theme()`: Plot theme that will take precedence over [`DEFAULT_THEME`](@ref).
+
+# References
+
+J. Sun et al. (2022). *Molecular Cloud Populations in the Context of Their Host Galaxy Environments: A Multiwavelength Perspective*. The Astronomical Journal, **164(2)**, 43. [doi:10.3847/1538-3881/ac74bd](https://doi.org/10.3847/1538-3881/ac74bd)
+
+J. Sun et al. (2023). *Star Formation Laws and Efficiencies across 80 Nearby Galaxies*. The Astrophysical Journal Letters, **945(2)**, L19. [doi:10.3847/2041-8213/acbd9c](https://doi.org/10.3847/2041-8213/acbd9c)
+"""
+function compareSun2022Profiles(
+    simulation_paths::Vector{String},
+    slices::Vector{Int};
+    output_path::String=".",
+    trans_mode::Union{Symbol,Tuple{TranslationType,RotationType,Dict{Symbol,Vector{String}}}}=:all_box,
+    filter_mode::Union{Symbol,Tuple{Function,Dict{Symbol,Vector{String}}}}=:all,
+    extra_filter::Function=filterNothing,
+    ff_request::Dict{Symbol,Vector{String}}=Dict{Symbol,Vector{String}}(),
+    ic_gens::Vector{<:Function}=[initialConditionFunction],
+    r25s::Union{Vector{<:Unitful.Length},Nothing}=nothing,
+    sim_labels::Union{Vector{<:AbstractString},Nothing}=basename.(simulation_paths),
+    theme::Attributes=Theme(),
+)::Nothing
+
+    mkpath(output_path)
+
+    if isnothing(r25s)
+        r25s = computeR25(simulation_paths, slices; trans_mode, filter_mode)
+    end
+
+    ################################################################################################
+    # Profiles of the simulations
+    ################################################################################################
+
+    # Simulation quantity for each profile
+    # Both gas masses include helium, as in Sun et al. (2022)
+    quantities = [
+        :HI  => :ode_atomic_mass,
+        :H2  => :ode_molecular_mass,
+        :St  => :stellar_mass,
+        :SFR => :observational_sfr,
+    ]
+
+    r_min, r_max = R25_RANGE_SUN2022
+
+    grids = [
+        LinearGrid(r_min * r25, r_max * r25, ceil(Int, (r_max - r_min) * r25 / RADIAL_BIN_SUN2022))
+        for r25 in r25s
+    ]
+
+    temp_folder = joinpath(output_path, "_sun2022_profiles")
+    rm(temp_folder; force=true, recursive=true)
+    mkpath(temp_folder)
+
+    # log10 profile of each quantity (in M⊙ pc^-2 or M⊙ yr^-1 pc^-2), for each simulation
+    raw_profiles = Dict(
+        name => computeProfiles(
+            simulation_paths,
+            slices,
+            quantity,
+            mergeRequests(QTY_REGISTRY[quantity].request, ff_request),
+            grids,
+            temp_folder;
+            trans_mode,
+            filter_mode,
+            da_kwargs=[
+                (;
+                    y_log=QTY_REGISTRY[quantity].unit / u"pc"^2,
+                    r25=true,
+                    flat=true,
+                    total=true,
+                    cumulative=false,
+                    density=true,
+                    filter_function=extra_filter,
+                    ic_gen=ring(ic_gens, i),
+                ) for i in eachindex(simulation_paths)
+            ],
+        ) for (name, quantity) in quantities
+    )
+
+    rm(temp_folder; recursive=true)
+
+    # R / R25 of each simulation (every profile of a simulation has the same grid)
+    radii = [first(profile) for profile in raw_profiles[:St]]
+
+    # log10 profiles of each simulation
+    profiles = [
+        Dict(name => last(raw_profiles[name][i]) for name in first.(quantities))
+        for i in eachindex(simulation_paths)
+    ]
+
+    for (x, profile, r25) in zip(radii, profiles, r25s)
+
+        # Surface densities, from the log10 profiles
+        Σ_atomic    = exp10.(profile[:HI]) .* u"Msun * pc^-2"
+        Σ_molecular = exp10.(profile[:H2]) .* u"Msun * pc^-2"
+        Σ_star      = exp10.(profile[:St]) .* u"Msun * pc^-2"
+        Σ_sfr       = exp10.(profile[:SFR]) .* u"Msun * yr^-1 * pc^-2"
+
+        # Scale length of the stellar disc, fitted beyond the bulge, as in the 3.6 μm bulge-disc
+        # decompositions used by Sun et al. (2023)
+        R_star = stellarScaleLength(x, profile[:St], r25, (0.3, 0.95))
+
+        Υ_fb = feedbackYield(x .* r25, Σ_atomic, Σ_molecular, Σ_star, Σ_sfr, R_star)
+
+        # log10 R_mol, log10 τ_dep [Gyr], and log10 Υ_fb [km s^-1]
+        profile[:Rmol] = profile[:H2] .- profile[:HI]
+        profile[:tdep] = profile[:H2] .- profile[:SFR] .- 9.0
+        profile[:Ufb]  = finiteLog10.(ustrip.(u"km * s^-1", Υ_fb))
+
+    end
+
+    ################################################################################################
+    # Figure
+    ################################################################################################
+
+    # (profile, y label) for each panel
+    panels = [
+        (:Rmol, L"\log_{10} \, \Sigma_\mathrm{H2} \, / \, \Sigma_\mathrm{HI}"),
+        (:tdep, L"\log_{10} \, \tau_\mathrm{dep} \, / \, \mathrm{Gyr}"),
+        (:St, L"\log_{10} \, \Sigma_\star \, / \, \mathrm{M_\odot \, pc^{-2}}"),
+        (:Ufb, L"\log_{10} \, (P_\mathrm{DE} \, / \, \Sigma_\mathrm{SFR}) \, / \, \mathrm{km \, s^{-1}}"),
+    ]
+
+    # Makie's default colors, without the first one (close to the black of the observations),
+    # so each simulation has the same color in every panel
+    colors = Makie.wong_colors()[2:end]
+
+    linewidth = 4
+
+    current_theme = merge(
+        theme,
+        Theme(
+            size=(1700, 1500),
+            figure_padding=(5, 25, 5, 10),
+            palette=(linestyle=[:solid],),
+            Axis=(aspect=nothing,),
+            Legend=(nbanks=1, halign=:right, valign=:top, labelsize=35, patchsize=(50, 50)),
+            Lines=(; linewidth),
+        ),
+        DEFAULT_THEME,
+        theme_latexfonts(),
+    )
+
+    with_theme(current_theme) do
+
+        f = Figure()
+
+        for (i, (quantity, ylabel)) in pairs(panels)
+
+            row, col = cld(i, 2), mod1(i, 2)
+
+            # Only the bottom row shows the x axis
+            show_x = row == 2
+
+            ax = CairoMakie.Axis(
+                f[row, col];
+                xlabel=L"R \, / \, R_{25}",
+                ylabel,
+                limits=(0.0, 1.0, nothing, nothing),
+                xticks=0.0:0.2:1.0,
+                xminorticksvisible=show_x,
+                xticksvisible=show_x,
+                xlabelvisible=show_x,
+                xticklabelsvisible=show_x,
+            )
+
+            if quantity == :Ufb
+                pp_legend = ppSun2023FeedbackYield!(f; linewidth, label="Sun+23")
+            else
+                pp_legend = ppSun2022Band!(f, quantity; linewidth, label="Sun+22")
+            end
+
+            sim_lines = [
+                lines!(ax, x, profile[quantity]; color=ring(colors, j))
+                for (j, (x, profile)) in enumerate(zip(radii, profiles))
+            ]
+
+            # Every panel names its observations, and the third one also the simulations
+            if i == 3 && !isnothing(sim_labels)
+                Makie.Legend(f[row, col], [pp_legend[1]..., sim_lines...], [pp_legend[2]..., sim_labels...])
+            else
+                Makie.Legend(f[row, col], pp_legend...)
+            end
+
+        end
+
+        save(joinpath(output_path, "sun2022_profiles.png"), f)
+
+    end
+
+    return nothing
+
+end
+
+"""
+    compareSun2022Rmol(
+        simulation_paths::Vector{String},
+        slices::Vector{Int};
+        <keyword arguments>
+    )::Nothing
+
+Plot the molecular-to-atomic ratio, ``R_\\mathrm{mol} = \\Sigma_\\mathrm{H2} / \\Sigma_\\mathrm{HI}``, as a function of the stellar surface density, ``\\Sigma_\\star``, comparing with the measurements from Sun et al. (2022), and with the HI-to-H2 transition from Leroy et al. (2008).
+
+Each radial bin of the profiles is one point. The profiles go from `R25_RANGE_SUN2022[1]` to `R25_RANGE_SUN2022[2]` (in units of ``R_{25}``), in bins of `RADIAL_BIN_SUN2022`, as the observations. Both gas masses include helium, as in Sun et al. (2022). The x axis covers the range of ``\\Sigma_\\star`` of the observations, and the points of the simulations outside of it are left out.
+
+!!! note
+
+    This method plots several simulations in one figure, `sun2022_rmol_vs_stellar_density.png`.
+
+# Arguments
+
+  - `simulation_paths::Vector{String}`: Paths to the simulation directories, set in the code variable `OutputDir`. All the simulations will be plotted together.
+  - `slices::Vector{Int}`: Selects which snapshot to plot for each simulation, starts at 1 and is independent of the number in the file name. If every snapshot is present, the relation is `slice` = (number in filename) + 1.
+  - `output_path::String="."`: Path to the output folder.
+  - `trans_mode::Union{Symbol,Tuple{TranslationType,RotationType,Dict{Symbol,Vector{String}}}}=:all_box`: How to translate and rotate the cells/particles, before filtering with `filter_mode`. For options see [`selectTransformation`](@ref).
+  - `filter_mode::Union{Symbol,Tuple{Function,Dict{Symbol,Vector{String}}}}=:all`: Which cells/particles will be selected. For options see [`selectFilter`](@ref).
+  - `extra_filter::Function=filterNothing`: Filter function to be applied within [`daProfile`](@ref) after `trans_mode` and `filter_mode` are applied. See the required signature and examples in `./src/analysis/filters.jl`.
+  - `ff_request::Dict{Symbol,Vector{String}}=Dict{Symbol,Vector{String}}()`: Request dictionary for `extra_filter`.
+  - `ic_gens::Vector{<:Function}=[initialConditionFunction]`: Functions that generates a initial condition function for each of the ode components. Each must have the signature `ic_gen(data_dict::Dict, component::Symbol)::Union{Function,Nothing}`. See [`initialConditionFunction`](@ref) for an example.
+  - `r25s::Union{Vector{<:Unitful.Length},Nothing}=nothing`: R25 radius for each simulation. If set to `nothing`, it will be computed with [`computeR25`](@ref).
+  - `sim_labels::Union{Vector{<:AbstractString},Nothing}=basename.(simulation_paths)`: Labels for the plot legend, one per simulation. Set it to `nothing` if you don't want a legend for the simulations.
+  - `theme::Attributes=Theme()`: Plot theme that will take precedence over [`DEFAULT_THEME`](@ref).
+
+# References
+
+A. K. Leroy et al. (2008). *THE STAR FORMATION EFFICIENCY IN NEARBY GALAXIES: MEASURING WHERE GAS FORMS STARS EFFECTIVELY*. The Astronomical Journal, **136(6)**, 2782. [doi:10.1088/0004-6256/136/6/2782](https://doi.org/10.1088/0004-6256/136/6/2782)
+
+J. Sun et al. (2022). *Molecular Cloud Populations in the Context of Their Host Galaxy Environments: A Multiwavelength Perspective*. The Astronomical Journal, **164(2)**, 43. [doi:10.3847/1538-3881/ac74bd](https://doi.org/10.3847/1538-3881/ac74bd)
+"""
+function compareSun2022Rmol(
+    simulation_paths::Vector{String},
+    slices::Vector{Int};
+    output_path::String=".",
+    trans_mode::Union{Symbol,Tuple{TranslationType,RotationType,Dict{Symbol,Vector{String}}}}=:all_box,
+    filter_mode::Union{Symbol,Tuple{Function,Dict{Symbol,Vector{String}}}}=:all,
+    extra_filter::Function=filterNothing,
+    ff_request::Dict{Symbol,Vector{String}}=Dict{Symbol,Vector{String}}(),
+    ic_gens::Vector{<:Function}=[initialConditionFunction],
+    r25s::Union{Vector{<:Unitful.Length},Nothing}=nothing,
+    sim_labels::Union{Vector{<:AbstractString},Nothing}=basename.(simulation_paths),
+    theme::Attributes=Theme(),
+)::Nothing
+
+    mkpath(output_path)
+
+    if isnothing(r25s)
+        r25s = computeR25(simulation_paths, slices; trans_mode, filter_mode)
+    end
+
+    ################################################################################################
+    # Profiles of the simulations
+    ################################################################################################
+
+    # Simulation quantity for each profile
+    # Both gas masses include helium, as in Sun et al. (2022)
+    quantities = [:HI => :ode_atomic_mass, :H2 => :ode_molecular_mass, :St => :stellar_mass]
+
+    r_min, r_max = R25_RANGE_SUN2022
+
+    grids = [
+        LinearGrid(r_min * r25, r_max * r25, ceil(Int, (r_max - r_min) * r25 / RADIAL_BIN_SUN2022))
+        for r25 in r25s
+    ]
+
+    temp_folder = joinpath(output_path, "_sun2022_rmol")
+    rm(temp_folder; force=true, recursive=true)
+    mkpath(temp_folder)
+
+    # log10 profile of each quantity (in M⊙ pc^-2), for each simulation
+    raw_profiles = Dict(
+        name => computeProfiles(
+            simulation_paths,
+            slices,
+            quantity,
+            mergeRequests(QTY_REGISTRY[quantity].request, ff_request),
+            grids,
+            temp_folder;
+            trans_mode,
+            filter_mode,
+            da_kwargs=[
+                (;
+                    y_log=QTY_REGISTRY[quantity].unit / u"pc"^2,
+                    r25=true,
+                    flat=true,
+                    total=true,
+                    cumulative=false,
+                    density=true,
+                    filter_function=extra_filter,
+                    ic_gen=ring(ic_gens, i),
+                ) for i in eachindex(simulation_paths)
+            ],
+        ) for (name, quantity) in quantities
+    )
+
+    rm(temp_folder; recursive=true)
+
+    # Range of log10 Σ⋆ of the observations, which are in bins of 0.1 dex
+    log_St = load(SUN2022_DATA_PATH, "Rmol_vs_St")[!, :log_St]
+    x_limits = (minimum(log_St) - 0.05, maximum(log_St) + 0.05)
+
+    # (log10 Σ⋆, log10 R_mol) for each simulation, sorted by Σ⋆ (so the lines do not zigzag where
+    # Σ⋆ is not monotonic with radius), and without the points outside of the x axis
+    points = map(eachindex(simulation_paths)) do i
+
+        log_Σ_star = last(raw_profiles[:St][i])
+        log_R_mol  = last(raw_profiles[:H2][i]) .- last(raw_profiles[:HI][i])
+
+        idxs = sortperm(log_Σ_star)
+        x    = log_Σ_star[idxs]
+        y    = ifelse.(x_limits[1] .<= x .<= x_limits[2], log_R_mol[idxs], NaN)
+
+        (x, y)
+
+    end
+
+    ################################################################################################
+    # Figure
+    ################################################################################################
+
+    # Makie's default colors, without the first one (close to the black of the observations)
+    colors = Makie.wong_colors()[2:end]
+
+    linewidth = 4
+
+    current_theme = merge(
+        theme,
+        Theme(
+            size=(880, 800),
+            figure_padding=(5, 25, 5, 10),
+            palette=(linestyle=[:solid],),
+            Axis=(aspect=nothing,),
+            Legend=(nbanks=2, halign=:left, valign=:top, labelsize=35, patchsize=(50, 50)),
+            Lines=(; linewidth),
+        ),
+        DEFAULT_THEME,
+        theme_latexfonts(),
+    )
+
+    with_theme(current_theme) do
+
+        f = Figure()
+
+        ax = CairoMakie.Axis(
+            f[1, 1];
+            xlabel=L"\log_{10} \, \Sigma_\star \, / \, \mathrm{M_\odot \, pc^{-2}}",
+            ylabel=L"\log_{10} \, \Sigma_\mathrm{H2} \, / \, \Sigma_\mathrm{HI}",
+            limits=(x_limits..., nothing, nothing),
+            xminorticksvisible=true,
+        )
+
+        leroy_legend = ppLeroy2008Transition!(f; linewidth, label="Leroy+08")
+        sun_legend   = ppSun2022Band!(f, :Rmol_vs_St; linewidth, label="Sun+22")
+
+        sim_lines = [lines!(ax, x, y; color=ring(colors, i)) for (i, (x, y)) in enumerate(points)]
+
+        legend_elements = [sun_legend[1]..., leroy_legend[1]...]
+        legend_labels   = [sun_legend[2]..., leroy_legend[2]...]
+
+        if isnothing(sim_labels)
+            Makie.Legend(f[1, 1], legend_elements, legend_labels)
+        else
+            Makie.Legend(f[1, 1], [legend_elements..., sim_lines...], [legend_labels..., sim_labels...])
+        end
+
+        save(joinpath(output_path, "sun2022_rmol_vs_stellar_density.png"), f)
+
+    end
+
+    return nothing
+
+end
+
+"""
+    compareMunozMateos2009(
+        simulation_paths::Vector{String},
+        slices::Vector{Int};
+        <keyword arguments>
+    )::Nothing
+
+Plot the dust-to-gas ratio, as a radial profile (top panel) and as a function of the oxygen abundance (bottom panel), comparing with Muñoz-Mateos et al. (2009).
+
+  - Top panel: The profiles go from 0 to 1.1 ``R_{25}``, in bins of 0.01 ``R_{25}``, smoothed with a running window of 0.15 ``R_{25}`` (the resolution of the observed profiles, see [`smoothProfile`](@ref)). The surface densities are smoothed before taking their ratio, so it is the ratio of the masses within the window. It is compared with the median profile of Muñoz-Mateos et al. (2009).
+  - Bottom panel: The radial bins of each simulation, up to the largest radius of the observed profiles, are grouped in bins of 0.05 dex of their own ``12 + \\log_{10}(\\mathrm{O/H})`` (without smoothing), and both ratios of each O/H bin are ratios of the total masses of its radial bins. The oxygen abundance is from all the gas, including the oxygen locked in dust. It is compared with the scaling for a constant dust-to-metals ratio of Muñoz-Mateos et al. (2009) (Section 4.3.6, Equation 6).
+
+The gas is the neutral gas (atomic + molecular), including helium.
+
+!!! note
+
+    This method plots several simulations in one figure, `munozmateos2009_dust_to_gas.png`.
+
+# Arguments
+
+  - `simulation_paths::Vector{String}`: Paths to the simulation directories, set in the code variable `OutputDir`. All the simulations will be plotted together.
+  - `slices::Vector{Int}`: Selects which snapshot to plot for each simulation, starts at 1 and is independent of the number in the file name. If every snapshot is present, the relation is `slice` = (number in filename) + 1.
+  - `output_path::String="."`: Path to the output folder.
+  - `trans_mode::Union{Symbol,Tuple{TranslationType,RotationType,Dict{Symbol,Vector{String}}}}=:all_box`: How to translate and rotate the cells/particles, before filtering with `filter_mode`. For options see [`selectTransformation`](@ref).
+  - `filter_mode::Union{Symbol,Tuple{Function,Dict{Symbol,Vector{String}}}}=:all`: Which cells/particles will be selected. For options see [`selectFilter`](@ref).
+  - `extra_filter::Function=filterNothing`: Filter function to be applied within [`daProfile`](@ref) after `trans_mode` and `filter_mode` are applied. See the required signature and examples in `./src/analysis/filters.jl`.
+  - `ff_request::Dict{Symbol,Vector{String}}=Dict{Symbol,Vector{String}}()`: Request dictionary for `extra_filter`.
+  - `ic_gens::Vector{<:Function}=[initialConditionFunction]`: Functions that generates a initial condition function for each of the ode components. Each must have the signature `ic_gen(data_dict::Dict, component::Symbol)::Union{Function,Nothing}`. See [`initialConditionFunction`](@ref) for an example.
+  - `r25s::Union{Vector{<:Unitful.Length},Nothing}=nothing`: R25 radius for each simulation. If set to `nothing`, it will be computed with [`computeR25`](@ref).
+  - `sim_labels::Union{Vector{<:AbstractString},Nothing}=basename.(simulation_paths)`: Labels for the plot legend, one per simulation. Set it to `nothing` if you don't want a legend for the simulations.
+  - `theme::Attributes=Theme()`: Plot theme that will take precedence over [`DEFAULT_THEME`](@ref).
+
+# References
+
+J. Muñoz-Mateos et al. (2009). *RADIAL DISTRIBUTION OF STARS, GAS, AND DUST IN SINGS GALAXIES. II. DERIVED DUST PROPERTIES*. The Astrophysical Journal, **701(2)**, 1965. [doi:10.1088/0004-637X/701/2/1965](https://doi.org/10.1088/0004-637X/701/2/1965)
+"""
+function compareMunozMateos2009(
+    simulation_paths::Vector{String},
+    slices::Vector{Int};
+    output_path::String=".",
+    trans_mode::Union{Symbol,Tuple{TranslationType,RotationType,Dict{Symbol,Vector{String}}}}=:all_box,
+    filter_mode::Union{Symbol,Tuple{Function,Dict{Symbol,Vector{String}}}}=:all,
+    extra_filter::Function=filterNothing,
+    ff_request::Dict{Symbol,Vector{String}}=Dict{Symbol,Vector{String}}(),
+    ic_gens::Vector{<:Function}=[initialConditionFunction],
+    r25s::Union{Vector{<:Unitful.Length},Nothing}=nothing,
+    sim_labels::Union{Vector{<:AbstractString},Nothing}=basename.(simulation_paths),
+    theme::Attributes=Theme(),
+)::Nothing
+
+    mkpath(output_path)
+
+    if isnothing(r25s)
+        r25s = computeR25(simulation_paths, slices; trans_mode, filter_mode)
+    end
+
+    ################################################################################################
+    # Profiles of the simulations
+    ################################################################################################
+
+    # From 0 to 1.1 R25 (beyond the observed profiles, so the running window is complete up to the
+    # edge of the plot), in bins of 0.01 R25
+    grids = [LinearGrid(0.0 * r25, 1.1 * r25, 110) for r25 in r25s]
+
+    # Request for each pair of profiles
+    dg_request = mergeRequests(
+        QTY_REGISTRY[:ode_dust_mass].request,
+        QTY_REGISTRY[:ode_neutral_mass].request,
+        ff_request,
+    )
+    oh_request = mergeRequests(
+        QTY_REGISTRY[:O_gas_mass].request,
+        QTY_REGISTRY[:H_gas_mass].request,
+        ff_request,
+    )
+
+    temp_folder = joinpath(output_path, "_munozmateos2009_dust_to_gas")
+    rm(temp_folder; force=true, recursive=true)
+    mkpath(temp_folder)
+
+    # Profile of each quantity [M⊙ kpc^-2], for each simulation. The oxygen and hydrogen masses come
+    # from the GMET block, which is the metallicity of gas and dust together
+    dust, gas, oxygen, hydrogen = map(
+        [
+            (:ode_dust_mass, dg_request),
+            (:ode_neutral_mass, dg_request),
+            (:O_gas_mass, oh_request),
+            (:H_gas_mass, oh_request),
+        ],
+    ) do (quantity, request)
+        computeProfiles(
+            simulation_paths,
+            slices,
+            quantity,
+            request,
+            grids,
+            temp_folder;
+            trans_mode,
+            filter_mode,
+            da_kwargs=[
+                (;
+                    r25=true,
+                    flat=true,
+                    total=true,
+                    cumulative=false,
+                    density=true,
+                    filter_function=extra_filter,
+                    ic_gen=ring(ic_gens, i),
+                ) for i in eachindex(simulation_paths)
+            ],
+            y_unit=u"Msun * kpc^-2",
+        )
+    end
+
+    rm(temp_folder; recursive=true)
+
+    # (R / R25, log10 dust-to-gas ratio) for each simulation
+    dg_profiles = map(zip(dust, gas)) do ((x, Σ_dust), (_, Σ_gas))
+        log_dust = finiteLog10.(smoothProfile(x, Σ_dust, 0.15))
+        log_gas  = finiteLog10.(smoothProfile(x, Σ_gas, 0.15))
+        (x, log_dust .- log_gas)
+    end
+
+    # Edges of the bins of 12 + log10(O/H)
+    oh_range = (8.7, 9.6)
+    oh_edges = oh_range[1]:0.05:oh_range[2]
+
+    # Largest radius of the observed profiles [R25]
+    r_max = maximum(load(MUNOZMATEOS2009_DATA_PATH, "R25"))
+
+    # O/H is the number ratio of oxygen to hydrogen atoms: (M_O / A_O) / (M_H / A_H)
+    log_mass_to_number = log10(uconvert(Unitful.NoUnits, ATOMIC_WEIGHTS[:H] / ATOMIC_WEIGHTS[:O]))
+
+    # (12 + log10(O/H), log10 dust-to-gas ratio) per O/H bin, for each simulation. The radial bins
+    # have the same width, so the mass of each one is ∝ Σ R. Empty O/H bins are left as gaps (NaN)
+    dg_vs_oh = map(zip(dust, gas, oxygen, hydrogen)) do ((x, Σ_dust), (_, Σ_gas), (_, Σ_O), (_, Σ_H))
+
+        oh = 12.0 .+ finiteLog10.(Σ_O ./ Σ_H) .+ log_mass_to_number
+
+        oh_bins = fill(NaN, length(oh_edges) - 1)
+        dg_bins = fill(NaN, length(oh_edges) - 1)
+
+        for i in eachindex(oh_bins)
+
+            idxs = (oh_edges[i] .<= oh .< oh_edges[i + 1]) .& (x .<= r_max)
+
+            any(idxs) || continue
+
+            M_dust, M_gas, M_O, M_H = (sum(x[idxs] .* Σ[idxs]) for Σ in (Σ_dust, Σ_gas, Σ_O, Σ_H))
+
+            oh_bins[i] = 12.0 + finiteLog10(M_O / M_H) + log_mass_to_number
+            dg_bins[i] = finiteLog10(M_dust / M_gas)
+
+        end
+
+        (oh_bins, dg_bins)
+
+    end
+
+    ################################################################################################
+    # Figure
+    ################################################################################################
+
+    ylabel = L"\log_{10} \, \Sigma_\mathrm{dust} \, / \, \Sigma_\mathrm{HI + H2}"
+
+    # Makie's default colors, without the first one (close to the black of the observations),
+    # so each simulation has the same color in both panels
+    colors = Makie.wong_colors()[2:end]
+
+    linewidth = 4
+
+    current_theme = merge(
+        theme,
+        Theme(
+            size=(880, 1600),
+            figure_padding=(5, 25, 5, 10),
+            palette=(linestyle=[:solid],),
+            Axis=(aspect=nothing,),
+            Legend=(nbanks=1, halign=:right, valign=:top, labelsize=35, patchsize=(50, 50)),
+            Lines=(; linewidth),
+        ),
+        DEFAULT_THEME,
+        theme_latexfonts(),
+    )
+
+    with_theme(current_theme) do
+
+        f = Figure()
+
+        ############################################################################################
+        # Dust-to-gas ratio profile
+        ############################################################################################
+
+        ax_1 = CairoMakie.Axis(
+            f[1, 1];
+            xlabel=L"R \, / \, R_{25}",
+            ylabel,
+            limits=(0.0, 1.0, nothing, nothing),
+            xticks=0.0:0.2:1.0,
+            xminorticksvisible=true,
+        )
+
+        pp_legend = ppMunozMateos2009Band!(f, :Dtot; linewidth, label="Muñoz-Mateos+09")
+
+        sim_lines = [lines!(ax_1, x, y; color=ring(colors, i)) for (i, (x, y)) in enumerate(dg_profiles)]
+
+        if isnothing(sim_labels)
+            Makie.Legend(f[1, 1], pp_legend...)
+        else
+            Makie.Legend(f[1, 1], [pp_legend[1]..., sim_lines...], [pp_legend[2]..., sim_labels...])
+        end
+
+        ############################################################################################
+        # Dust-to-gas ratio vs. oxygen abundance
+        ############################################################################################
+
+        ax_2 = CairoMakie.Axis(
+            f[2, 1];
+            xlabel=L"12 + \log_{10}(\mathrm{O/H})",
+            ylabel,
+            limits=(oh_range..., nothing, nothing),
+            xminorticksvisible=true,
+        )
+
+        pp_legend = ppMunozMateos2009Scaling!(f; x_range=oh_range, linewidth, label="MM09 MW scaling")
+
+        # The simulations are already in the legend of the top panel
+        for (i, (oh_bins, dg_bins)) in enumerate(dg_vs_oh)
+            lines!(ax_2, oh_bins, dg_bins; color=ring(colors, i))
+        end
+
+        Makie.Legend(f[2, 1], pp_legend...; halign=:left)
+
+        save(joinpath(output_path, "munozmateos2009_dust_to_gas.png"), f)
+
+    end
+
+    return nothing
+
+end
+
+"""
     compareEibensteiner2024(
         simulation_paths::Vector{String},
         slice::IndexType;
