@@ -319,6 +319,102 @@ function computeR25(
 
 end
 
+"""
+    computeR25(
+        simulation_paths::Vector{String},
+        slices::Vector{Int};
+        <keyword arguments>
+    )::Vector{<:Unitful.Length}
+
+Compute the R25 of each simulation.
+
+# Arguments
+
+  - `simulation_paths::Vector{String}`: Paths to the simulation directories, set in the code variable `OutputDir`.
+  - `slices::Vector{Int}`: Selects which snapshots to compute the R25 for each simulation, starts at 1 and is independent of the number in the file name. If every snapshot is present, the relation is `slice` = (number in filename) + 1.
+  - `trans_mode::Union{Symbol,Tuple{TranslationType,RotationType,Dict{Symbol,Vector{String}}}}=:all_box`: How to translate and rotate the cells/particles, before filtering with `filter_mode`. For options see [`selectTransformation`](@ref).
+  - `filter_mode::Union{Symbol,Tuple{Function,Dict{Symbol,Vector{String}}}}=:all`: Which cells/particles will be selected. For options see [`selectFilter`](@ref).
+
+# Returns
+
+  - A vector with the R25 of each simulation.
+"""
+function computeR25(
+    simulation_paths::Vector{String},
+    slices::Vector{Int};
+    trans_mode::Union{Symbol,Tuple{TranslationType,RotationType,Dict{Symbol,Vector{String}}}}=:all_box,
+    filter_mode::Union{Symbol,Tuple{Function,Dict{Symbol,Vector{String}}}}=:all,
+)::Vector{<:Unitful.Length}
+
+    (
+        length(simulation_paths) == length(slices) ||
+        throw(ArgumentError("computeR25s: `simulation_paths` and `slices` must have the same length"))
+    )
+
+    translation, rotation, trans_request = selectTransformation(
+        trans_mode,
+        Dict(:stellar => ["POS ", "MASS"]),
+    )
+
+    filter_function, request = selectFilter(filter_mode, trans_request)
+
+    return map(zip(simulation_paths, slices)) do (sp, slice)
+        dd = makeDataDict(sp, slice, request)
+        filterData!(dd; filter_function)
+        translateData!(dd, translation...)
+        rotateData!(dd, rotation...)
+        computeR25(dd)
+    end
+
+end
+
+"""
+    stellarScaleLength(
+        x::AbstractVector{<:Number},
+        log_Σ_star::AbstractVector{<:Number},
+        r25::Number,
+        fit_range::Tuple{<:Number,<:Number},
+    )::Number
+
+Compute the scale length R⋆ of the stellar disc, from a least-squares fit of an exponential to the
+stellar surface density profile over `fit_range`.
+
+# Arguments
+
+  - `x::AbstractVector{<:Number}`: The radial positions of the stellar surface density profile, in units of r25.
+  - `log_Σ_star::AbstractVector{<:Number}`: The logarithm of the stellar surface density profile.
+  - `r25::Number`: The radius at which the B-band surface brightness falls to 25 mag * arcsec^−2.
+  - `fit_range::Tuple{<:Number,<:Number}`: The range of `x` over which the exponential will be fitted.
+
+# Returns
+
+  - The scale length R⋆ of the stellar disc, in units of r25.
+"""
+function stellarScaleLength(
+    x::AbstractVector{<:Number},
+    log_Σ_star::AbstractVector{<:Number},
+    r25::Number,
+    fit_range::Tuple{<:Number,<:Number},
+)::Number
+
+    in_fit = (fit_range[1] .<= x .<= fit_range[2]) .& isfinite.(log_Σ_star)
+
+    r = x[in_fit] .* r25
+    y = log_Σ_star[in_fit]
+
+    # log10 Σ⋆ = a - r / (R⋆ ln 10)
+    slope = sum((r .- mean(r)) .* (y .- mean(y))) / sum((r .- mean(r)) .^ 2)
+
+    (
+        slope < zero(slope) ||
+        throw(ArgumentError("stellarScaleLength: The stellar profile does not decrease over \
+        `fit_range`."))
+    )
+
+    return -1.0 / (slope * log(10))
+
+end
+
 ####################################################################################################
 # 1D histograms
 ####################################################################################################

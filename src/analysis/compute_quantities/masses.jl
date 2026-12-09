@@ -3350,3 +3350,136 @@ function scoville2016fH2(
     return fH2
 
 end
+
+@doc raw"""
+    dynamicalEquilibriumPressure(
+        Σ_gas::Number,
+        Σ_star::Number,
+        R_star::Unitful.Length;
+        <keyword arguments>
+    )::Number
+
+Compute the dynamical equilibrium pressure of the ISM, ``P_\mathrm{DE}``.
+
+It follows Sun et al. (2020a, Eqs. 12 and 13) and Sun et al. (2023, Eq. 1),
+
+```math
+P_\mathrm{DE} = \frac{\pi G}{2} \, \Sigma_\mathrm{gas}^2 + \Sigma_\mathrm{gas} \sqrt{2 G \rho_\star} \, \sigma_z \, ,
+```
+
+where the first term is the weight of the gas under its own gravity, and the second its weight under the gravity of the stars. ``\rho_\star`` is the stellar density at the midplane,
+
+```math
+\rho_\star = \frac{\Sigma_\star}{4 H_\star} = \frac{\Sigma_\star}{f_\rho \, R_\star} \, ,
+```
+
+which assumes an isothermal vertical profile, ``\rho_\star(z) \propto \mathrm{sech}^2(z / 2 H_\star)`` (van der Kruit 1988), and a fixed flattening of the stellar disc, ``R_\star / H_\star = 7.3`` (Kregel et al. 2002), so ``f_\rho = 4 / 7.3 \approx 0.54``. Dark matter is neglected, and the gas disc is assumed much thinner than the stellar disc.
+
+# Arguments
+
+  - `Σ_gas::Number`: Surface density of the neutral gas (atomic + molecular, including helium).
+  - `Σ_star::Number`: Stellar surface density.
+  - `R_star::Unitful.Length`: Scale length of the stellar disc (see [`stellarScaleLength`](@ref)).
+  - `σ_z::Unitful.Velocity=11.0u"km/s"`: Vertical velocity dispersion of the gas. The default is the value used by Sun et al. (2023), following Ostriker et al. (2010).
+  - `ρ_factor::Float64=0.54`: The factor ``f_\rho`` above. The default is the value used by Sun et al. (2020a, Eq. 13).
+
+# Returns
+
+  - The dynamical equilibrium pressure, in erg cm^-3. Divide it by the Boltzmann constant (`Unitful.k`) to get ``P_\mathrm{DE} / k_\mathrm{B}``, e.g., in K cm^-3.
+
+# References
+
+P. C. van der Kruit (1988). *The three-dimensional distribution of light and mass in disks of spiral galaxies*. Astronomy and Astrophysics, **192**, 117. [1988A&A...192..117V](https://scixplorer.org/abs/1988A&A...192..117V)
+
+M. Kregel et al. (2002). *Flattening and truncation of stellar discs in edge-on spiral galaxies*. Monthly Notices of the Royal Astronomical Society, **334(3)**, 646. [doi:10.1046/j.1365-8711.2002.05556.x](https://doi.org/10.1046/j.1365-8711.2002.05556.x)
+
+E. C. Ostriker et al. (2010). *REGULATION OF STAR FORMATION RATES IN MULTIPHASE GALACTIC DISKS: A THERMAL/DYNAMICAL EQUILIBRIUM MODEL*. The Astrophysical Journal, **721(2)**, 975. [doi:10.1088/0004-637X/721/2/975](https://doi.org/10.1088/0004-637X/721/2/975)
+
+J. Sun et al. (2020). *Dynamical Equilibrium in the Molecular ISM in 28 Nearby Star-forming Galaxies*. The Astrophysical Journal, **892(2)**, 148. [doi:10.3847/1538-4357/ab781c](https://doi.org/10.3847/1538-4357/ab781c)
+
+J. Sun et al. (2023). *Star Formation Laws and Efficiencies across 80 Nearby Galaxies*. The Astrophysical Journal Letters, **945(2)**, L19. [doi:10.3847/2041-8213/acbd9c](https://doi.org/10.3847/2041-8213/acbd9c)
+"""
+function dynamicalEquilibriumPressure(
+    Σ_gas::Number,
+    Σ_star::Number,
+    R_star::Unitful.Length;
+    σ_z::Unitful.Velocity=11.0u"km/s",
+    ρ_factor::Float64=0.54,
+)::Number
+
+    # Stellar density at the midplane
+    ρ_star = Σ_star / (ρ_factor * R_star)
+
+    P_DE = (π * u"G" / 2) * Σ_gas^2 + Σ_gas * sqrt(2 * u"G" * ρ_star) * σ_z
+
+    return uconvert(u"erg * cm^-3", P_DE)
+
+end
+
+@doc raw"""
+    feedbackYield(
+        r::AbstractVector{<:Unitful.Length},
+        Σ_atomic::AbstractVector{<:Number},
+        Σ_molecular::AbstractVector{<:Number},
+        Σ_star::AbstractVector{<:Number},
+        Σ_sfr::AbstractVector{<:Number},
+        R_star::Unitful.Length;
+        <keyword arguments>
+    )::Vector{<:Unitful.Velocity}
+
+Compute the feedback yield, ``\Upsilon_\mathrm{fb} = P_\mathrm{DE} / \Sigma_\mathrm{SFR}``, for each bin of a radial profile.
+
+The feedback yield is the ISM pressure resulting from the injection of momentum and energy by stellar feedback, per unit stellar mass formed (Ostriker et al. 2022; Sun et al. 2023, Sect. 3.4). The surface densities are first smoothed over `smooth_width` (see [`smoothProfile`](@ref)), and then ``P_\mathrm{DE}`` is computed from the smoothed values (see [`dynamicalEquilibriumPressure`](@ref)), as the observers do for their apertures. ``P_\mathrm{DE}`` grows as ``\Sigma_\mathrm{gas}^2``, so the averaging scale matters: the default is the 1.5 kpc resolution of Sun et al. (2023).
+
+# Arguments
+
+  - `r::AbstractVector{<:Unitful.Length}`: Bin centers of the profiles (radial distances). The bins must have the same width.
+  - `Σ_atomic::AbstractVector{<:Number}`: Surface density of the atomic gas (including helium). Empty bins (NaN) are taken as 0.
+  - `Σ_molecular::AbstractVector{<:Number}`: Surface density of the molecular gas (including helium). Empty bins (NaN) are taken as 0.
+  - `Σ_star::AbstractVector{<:Number}`: Stellar surface density. Empty bins (NaN) are taken as 0.
+  - `Σ_sfr::AbstractVector{<:Number}`: Surface density of the star formation rate. Empty bins (NaN) are taken as 0.
+  - `R_star::Unitful.Length`: Scale length of the stellar disc (see [`stellarScaleLength`](@ref)).
+  - `smooth_width::Unitful.Length=PXSIZE_SUN2023`: Full width of the running window used to smooth the surface densities. Use 0 to skip the smoothing.
+  - `σ_z::Unitful.Velocity=SIGMA_GAS_Z_SUN2023`: Vertical velocity dispersion of the gas. See [`dynamicalEquilibriumPressure`](@ref).
+  - `ρ_factor::Float64=RHO_STAR_FACTOR_SUN2020`: Factor ``f_\rho`` in ``\rho_\star = \Sigma_\star / (f_\rho \, R_\star)``, for the stellar density at the midplane. See [`dynamicalEquilibriumPressure`](@ref).
+
+# Returns
+
+  - The feedback yield for each bin, in km s^-1. It is NaN where it is not finite (e.g., where there is no star formation within the window).
+
+# References
+
+E. C. Ostriker and C.-G. Kim (2022). *Pressure-regulated, Feedback-modulated Star Formation in Disk Galaxies*. The Astrophysical Journal, **936(2)**, 137. [doi:10.3847/1538-4357/ac7de2](https://doi.org/10.3847/1538-4357/ac7de2)
+
+J. Sun et al. (2023). *Star Formation Laws and Efficiencies across 80 Nearby Galaxies*. The Astrophysical Journal Letters, **945(2)**, L19. [doi:10.3847/2041-8213/acbd9c](https://doi.org/10.3847/2041-8213/acbd9c)
+"""
+function feedbackYield(
+    r::AbstractVector{<:Unitful.Length},
+    Σ_atomic::AbstractVector{<:Number},
+    Σ_molecular::AbstractVector{<:Number},
+    Σ_star::AbstractVector{<:Number},
+    Σ_sfr::AbstractVector{<:Number},
+    R_star::Unitful.Length;
+    smooth_width::Unitful.Length=PXSIZE_SUN2023,
+    σ_z::Unitful.Velocity=SIGMA_GAS_Z_SUN2023,
+    ρ_factor::Float64=RHO_STAR_FACTOR_SUN2020,
+)::Vector{<:Unitful.Velocity}
+
+    (
+        length(Σ_atomic) == length(Σ_molecular) == length(Σ_star) == length(Σ_sfr) == length(r) ||
+        throw(ArgumentError("feedbackYield: `r` and every surface density must have the same \
+        length"))
+    )
+
+    # Smooth the surface densities to the resolution of the observations
+    Σ_gas    = smoothProfile(r, Σ_atomic, smooth_width) .+ smoothProfile(r, Σ_molecular, smooth_width)
+    Σ_star_s = smoothProfile(r, Σ_star, smooth_width)
+    Σ_sfr_s  = smoothProfile(r, Σ_sfr, smooth_width)
+
+    P_DE = dynamicalEquilibriumPressure.(Σ_gas, Σ_star_s, R_star; σ_z, ρ_factor)
+
+    Υ_fb = uconvert.(u"km/s", P_DE ./ Σ_sfr_s)
+
+    return map(x -> isfinite(x) ? x : NaN * u"km/s", Υ_fb)
+
+end

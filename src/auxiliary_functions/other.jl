@@ -20,6 +20,13 @@ isPositive(x::AbstractArray)::Bool = all(isPositive, x)
 isPositive(x...)::Bool = all(isPositive, x)
 
 """
+    finite_log10(x::Number)::Number
+
+log10 of `x`, or NaN where it is not finite.
+"""
+finite_log10(x::Number)::Number = (y = log10(x); isfinite(y) ? y : NaN)
+
+"""
 New method for `Base.iterate` to manage symbols.
 """
 Base.iterate(x::Symbol)::Tuple{Symbol,Nothing} = (x, nothing)

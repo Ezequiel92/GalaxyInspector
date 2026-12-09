@@ -8097,322 +8097,394 @@ function compareCasey2026(
 end
 
 """
-    compareSun2022(
-        simulation_paths::Vector{String},
+    ppSun2022Band!(
+        figure::Makie.Figure,
         quantity::Symbol;
         <keyword arguments>
-    )::Nothing
+    )::Tuple{Vector{Vector{<:LegendElement}},Vector{<:AbstractString}}
 
-Plot a surface density profile, comparing with the measurements from Sun et al. (2022).
-
-!!! note
-
-    This method plots one quantity for several simulations in one figure.
+Draw the median and the ``1\\sigma`` band of a quantity, from the 80 galaxies in Sun et al. (2022), with a single legend entry for both.
 
 # Arguments
 
-  - `simulation_paths::Vector{String}`: Paths to the simulation directories, set in the code variable `OutputDir`. All the simulations will be plotted together.
+  - `figure::Makie.Figure`: Makie figure.
   - `quantity::Symbol`: Target quantity. The options are:
 
-      + `:HI`  -> Atomic mass.
-      + `:H2`  -> Molecular mass.
-      + `:St`  -> Stellar mass.
-      + `:SFR` -> Star formation rate.
-  - `slice::IndexType=(:)`: Slice of the simulation, i.e. which snapshots will be plotted. It can be an integer (a single snapshot), a vector of integers (several snapshots), an `UnitRange` (e.g. 5:13), an `StepRange` (e.g. 5:2:13) or (:) (all snapshots). It works over the longest simulation. Starts at 1 and out of bounds indices are ignored.
-  - `output_path::String="."`: Path to the output folder.
-  - `trans_mode::Union{Symbol,Tuple{TranslationType,RotationType,Dict{Symbol,Vector{String}}}}=:all_box`: How to translate and rotate the cells/particles, before filtering with `filter_mode`. For options see [`selectTransformation`](@ref).
-  - `filter_mode::Union{Symbol,Tuple{Function,Dict{Symbol,Vector{String}}}}=:all`: Which cells/particles will be selected. For options see [`selectFilter`](@ref).
-  - `extra_filter::Function=filterNothing`: Filter function to be applied within [`daProfile`](@ref) after `trans_mode` and `filter_mode` are applied. See the required signature and examples in `./src/analysis/filters.jl`.
-  - `ff_request::Dict{Symbol,Vector{String}}=Dict{Symbol,Vector{String}}()`: Request dictionary for `extra_filter`.
-  - `ic_gens::Vector{<:Function}=[initialConditionFunction]`: Functions that generates a initial condition function for each of the ode components. Each must have the signature `ic_gen(data_dict::Dict, component::Symbol)::Union{Function,Nothing}`. See [`initialConditionFunction`](@ref) for an example. This keyword argument is only relevant if the target quantity is derived from one of the ode components (e.g. :H2).
-  - `r25s::Vector{<:Unitful.Length}=[25.0u"kpc"]`: R25 radius for each simulation.
-  - `band_colors::Vector{<:ColorType}=[WONG_BLUE, WONG_GREEN, WONG_PINK]`: Color for the Sun et al. (2022) data. The first if for the median lines, and the second and third are for the shaded regions (``1 \\sigma`` and ``2 \\sigma`` respectively).
-  - `sim_labels::Union{Vector{<:AbstractString},Nothing}=basename.(simulation_paths)`: Labels for the plot legend, one per simulation. Set it to `nothing` if you don't want a legend.
-  - `theme::Attributes=Theme()`: Plot theme that will take precedence over [`DEFAULT_THEME`](@ref).
+      + `:HI`         -> ``\\log_{10} \\, \\Sigma_\\mathrm{HI} \\, / \\, \\mathrm{M_\\odot \\, pc^{-2}}`` profile.
+      + `:H2`         -> ``\\log_{10} \\, \\Sigma_\\mathrm{H2} \\, / \\, \\mathrm{M_\\odot \\, pc^{-2}}`` profile.
+      + `:St`         -> ``\\log_{10} \\, \\Sigma_\\star \\, / \\, \\mathrm{M_\\odot \\, pc^{-2}}`` profile.
+      + `:SFR`        -> ``\\log_{10} \\, \\Sigma_\\mathrm{SFR} \\, / \\, \\mathrm{M_\\odot \\, yr^{-1} \\, kpc^{-2}}`` profile.
+      + `:Rmol`       -> ``\\log_{10} \\, \\Sigma_\\mathrm{H2} \\, / \\, \\Sigma_\\mathrm{HI}`` profile.
+      + `:tdep`       -> ``\\log_{10} \\, \\tau_\\mathrm{dep} \\, / \\, \\mathrm{Gyr}`` profile.
+      + `:Rmol_vs_St` -> ``\\log_{10} \\, \\Sigma_\\mathrm{H2} \\, / \\, \\Sigma_\\mathrm{HI}`` as a function of ``\\log_{10} \\, \\Sigma_\\star \\, / \\, \\mathrm{M_\\odot \\, pc^{-2}}``, in bins of 0.1 dex.
+
+    The profiles are a function of ``R \\, / \\, R_{25}``.
+  - `color::ColorType=:black`: Color of the median line.
+  - `linestyle::LineStyleType=:dash`: Style of the median line.
+  - `linewidth::Int=3`: Width of the median line.
+  - `band_color::ColorType=:gray50`: Color of the ``1\\sigma`` band.
+  - `alpha::Float64=0.3`: Level of transparency of the ``1\\sigma`` band. 1.0 is completely opaque and 0.0 is completely transparent.
+  - `label::AbstractString="Sun et al. (2022)"`: Label for the legend.
+
+# Returns
+
+  - A tuple with the elements for the legend:
+
+      + A `PolyElement` and a `LineElement`, to be used together as the marker.
+      + The label.
 
 # References
 
 J. Sun et al. (2022). *Molecular Cloud Populations in the Context of Their Host Galaxy Environments: A Multiwavelength Perspective*. The Astronomical Journal, **164(2)**, 43. [doi:10.3847/1538-3881/ac74bd](https://doi.org/10.3847/1538-3881/ac74bd)
 """
-function compareSun2022(
-    simulation_paths::Vector{String},
+function ppSun2022Band!(
+    figure::Makie.Figure,
     quantity::Symbol;
-    slice::IndexType=(:),
-    output_path::String=".",
-    trans_mode::Union{Symbol,Tuple{TranslationType,RotationType,Dict{Symbol,Vector{String}}}}=:all_box,
-    filter_mode::Union{Symbol,Tuple{Function,Dict{Symbol,Vector{String}}}}=:all,
-    extra_filter::Function=filterNothing,
-    ff_request::Dict{Symbol,Vector{String}}=Dict{Symbol,Vector{String}}(),
-    ic_gens::Vector{<:Function}=[initialConditionFunction],
-    r25s::Vector{<:Unitful.Length}=[25.0u"kpc"],
-    band_colors::Vector{<:ColorType}=[WONG_BLUE, WONG_GREEN, WONG_PINK],
-    sim_labels::Union{Vector{<:AbstractString},Nothing}=basename.(simulation_paths),
-    theme::Attributes=Theme(),
-)::Nothing
+    color::ColorType=:black,
+    linestyle::LineStyleType=:dash,
+    linewidth::Int=3,
+    band_color::ColorType=:gray50,
+    alpha::Float64=0.3,
+    label::AbstractString="Sun et al. (2022)",
+)::Tuple{Vector{Vector{<:LegendElement}},Vector{<:AbstractString}}
 
-    qty_map = Dict(
-        :HI  => :ode_atomic_mass,
-        :H2  => :ode_molecular_stellar_mass,
-        :St  => :stellar_mass,
-        :SFR => :observational_sfr,
+    if quantity == :Rmol_vs_St
+
+        stats = load(SUN2022_DATA_PATH, "Rmol_vs_St")
+        x     = stats[!, :log_St]
+
+    else
+
+        stats_profiles, x = load(SUN2022_DATA_PATH, "stats_profiles", "R25")
+
+        (
+            haskey(stats_profiles, quantity) ||
+            throw(ArgumentError("ppSun2022Band!: `quantity` can only be :Rmol_vs_St or one of \
+            $(keys(stats_profiles)), but I got :$(quantity)"))
+        )
+
+        stats = stats_profiles[quantity]
+
+    end
+
+    bp = band!(
+        figure.current_axis.x,
+        x,
+        stats[!, :low1],
+        stats[!, :up1];
+        color=band_color,
+        alpha,
     )
 
-    labels = Dict(
-	    :HI   => L"\log_{10} \, \Sigma_\mathrm{HI} \, / \, \mathrm{M_\odot \, pc^{-2}}",
-	    :H2   => L"\log_{10} \, \Sigma_\mathrm{H2} \, / \, \mathrm{M_\odot \, pc^{-2}}",
-	    :St   => L"\log_{10} \, \Sigma_\star \, / \, \mathrm{M_\odot \, pc^{-2}}",
-	    :SFR  => L"\log_{10} \, \Sigma_\mathrm{SFR} \, / \, \mathrm{M_\odot \, yr^{-1} kpc^{-2}}",
-	)
+    lp = lines!(figure.current_axis.x, x, stats[!, :median]; color, linestyle, linewidth)
 
-    plot_params = GalaxyInspector.getLabelArgs(qty_map[quantity])
+    # Put the post processing elements at the back of the plot
+    translate!(Accum, lp, 0, 0, -9)
+    translate!(Accum, bp, 0, 0, -10)
 
-    base_request = mergeRequests(QTY_REGISTRY[qty_map[quantity]].request, ff_request)
-
-    translation, rotation, trans_request = selectTransformation(trans_mode, base_request)
-    filter_function, request = selectFilter(filter_mode, trans_request)
-
-    grids = [GalaxyInspector.LinearGrid(0.005 * r25, 1.005 * r25, 100) for r25 in r25s]
-
-    plotSnapshot(
-        simulation_paths,
-        request,
-        [lines!];
-        output_path,
-        base_filename="$(quantity)_sun_2022",
-        slice,
-        transform_box=true,
-        translation,
-        rotation,
-        filter_function,
-        da_functions=[daProfile],
-        da_args=[(qty_map[quantity], ring(grids, i)) for i in eachindex(simulation_paths)],
-        da_kwargs=[
-            (;
-                y_log=quantity == :SFR ? plot_params.unit / u"kpc"^2 : plot_params.unit / u"pc"^2,
-                r25=true,
-                flat=true,
-                total=true,
-                cumulative=false,
-                density=true,
-                filter_function=extra_filter,
-                ic_gen=ring(ic_gens, i),
-            ) for i in eachindex(simulation_paths)
+    return (
+        [
+            [
+                PolyElement(; color=(band_color, alpha), strokewidth=0),
+                LineElement(; color, linestyle, linewidth),
+            ],
         ],
-        post_processing=ppSun2022!,
-        pp_args=(quantity,),
-        pp_kwargs=(; colors=band_colors),
-        yaxis_label=labels[quantity],
-        xaxis_label=L"R \, / \, R_{25}",
-        theme=merge(theme, Theme(size=(1200, 880), Axis=(aspect=nothing,))),
-        sim_labels,
+        [label],
     )
 
-    return nothing
+end
+
+@doc raw"""
+    ppSun2023FeedbackYield!(
+        figure::Makie.Figure;
+        <keyword arguments>
+    )::Tuple{Vector{Vector{<:LegendElement}},Vector{<:AbstractString}}
+
+Draw the median and the 16th–84th percentiles of the feedback yield, ``\Upsilon_\mathrm{fb} = P_\mathrm{DE} / \Sigma_\mathrm{SFR}``, from Sun et al. (2023) (see [`FEEDBACK_YIELD_SUN2023`](@ref)), as a horizontal line and band across the whole plot.
+
+# Arguments
+
+  - `figure::Makie.Figure`: Makie figure.
+  - `y_unit::Unitful.Units=u"km * s^-1"`: Unit for the feedback yield used in `figure`.
+  - `y_log::Bool=true`: If the y axis is ``\log_{10}(\Upsilon_\mathrm{fb})`` (`y_log` = true) or just ``\Upsilon_\mathrm{fb}`` (`y_log` = false).
+  - `color::ColorType=:black`: Color of the median line.
+  - `linestyle::LineStyleType=:dash`: Style of the median line.
+  - `linewidth::Int=3`: Width of the median line.
+  - `band_color::ColorType=:gray50`: Color of the band.
+  - `alpha::Float64=0.3`: Level of transparency of the band. 1.0 is completely opaque and 0.0 is completely transparent.
+  - `label::AbstractString="Sun et al. (2023)"`: Label for the legend.
+
+# Returns
+
+  - A tuple with the elements for the legend:
+
+      + A `PolyElement` and a `LineElement`, to be used together as the marker.
+      + The label.
+
+# References
+
+J. Sun et al. (2023). *Star Formation Laws and Efficiencies across 80 Nearby Galaxies*. The Astrophysical Journal Letters, **945(2)**, L19. [doi:10.3847/2041-8213/acbd9c](https://doi.org/10.3847/2041-8213/acbd9c)
+"""
+function ppSun2023FeedbackYield!(
+    figure::Makie.Figure;
+    y_unit::Unitful.Units=u"km * s^-1",
+    y_log::Bool=true,
+    color::ColorType=:black,
+    linestyle::LineStyleType=:dash,
+    linewidth::Int=3,
+    band_color::ColorType=:gray50,
+    alpha::Float64=0.3,
+    label::AbstractString="Sun et al. (2023)",
+)::Tuple{Vector{Vector{<:LegendElement}},Vector{<:AbstractString}}
+
+    # Set the correct scale and units
+    if y_log
+        median, low1, up1 = (log10(ustrip(y_unit, v)) for v in FEEDBACK_YIELD_SUN2023)
+    else
+        median, low1, up1 = (ustrip(y_unit, v) for v in FEEDBACK_YIELD_SUN2023)
+    end
+
+    bp = hspan!(figure.current_axis.x, low1, up1; color=band_color, alpha)
+    lp = hlines!(figure.current_axis.x, median; color, linestyle, linewidth)
+
+    # Put the post processing elements at the back of the plot
+    translate!(Accum, lp, 0, 0, -9)
+    translate!(Accum, bp, 0, 0, -10)
+
+    return (
+        [
+            [
+                PolyElement(; color=(band_color, alpha), strokewidth=0),
+                LineElement(; color, linestyle, linewidth),
+            ],
+        ],
+        [label],
+    )
+
+end
+
+@doc raw"""
+    ppLeroy2008Transition!(
+        figure::Makie.Figure;
+        <keyword arguments>
+    )::Tuple{Vector{Vector{<:LegendElement}},Vector{<:AbstractString}}
+
+Draw the HI-to-H2 transition in a plot of ``R_\mathrm{mol} = \Sigma_\mathrm{H2} / \Sigma_\mathrm{HI}`` vs. ``\Sigma_\star``: a horizontal line at ``R_\mathrm{mol} = 1``, and a vertical band with the mean ``\pm 1\sigma`` of the stellar surface density at the transition in nearby spirals, from Leroy et al. (2008) (see [`ST_TRANSITION_LEROY2008`](@ref)).
+
+# Arguments
+
+  - `figure::Makie.Figure`: Makie figure.
+  - `x_unit::Unitful.Units=u"Msun * pc^-2"`: Unit for the stellar surface density used in `figure`.
+  - `x_log::Bool=true`: If the x axis is ``\log_{10}(\Sigma_\star)`` (`x_log` = true) or just ``\Sigma_\star`` (`x_log` = false).
+  - `y_log::Bool=true`: If the y axis is ``\log_{10}(R_\mathrm{mol})`` (`y_log` = true) or just ``R_\mathrm{mol}`` (`y_log` = false).
+  - `color::ColorType=:mediumpurple`: Color of the line and the band.
+  - `linestyle::LineStyleType=:dot`: Style of the line.
+  - `linewidth::Int=3`: Width of the line.
+  - `alpha::Float64=0.45`: Level of transparency of the band. 1.0 is completely opaque and 0.0 is completely transparent.
+  - `label::AbstractString="Leroy et al. (2008)"`: Label for the legend.
+
+# Returns
+
+  - A tuple with the elements for the legend:
+
+      + A `PolyElement` and a `LineElement`, to be used together as the marker.
+      + The label.
+
+# References
+
+A. K. Leroy et al. (2008). *THE STAR FORMATION EFFICIENCY IN NEARBY GALAXIES: MEASURING WHERE GAS FORMS STARS EFFECTIVELY*. The Astronomical Journal, **136(6)**, 2782. [doi:10.1088/0004-6256/136/6/2782](https://doi.org/10.1088/0004-6256/136/6/2782)
+"""
+function ppLeroy2008Transition!(
+    figure::Makie.Figure;
+    x_unit::Unitful.Units=u"Msun * pc^-2",
+    x_log::Bool=true,
+    y_log::Bool=true,
+    color::ColorType=:mediumpurple,
+    linestyle::LineStyleType=:dot,
+    linewidth::Int=3,
+    alpha::Float64=0.45,
+    label::AbstractString="Leroy et al. (2008)",
+)::Tuple{Vector{Vector{<:LegendElement}},Vector{<:AbstractString}}
+
+    Σ_tr = ustrip(x_unit, ST_TRANSITION_LEROY2008)
+    μ    = Measurements.value(Σ_tr)
+    σ    = Measurements.uncertainty(Σ_tr)
+
+    # Set the correct scale for the band of Σ⋆ and the line of R_mol = 1
+    x_band = x_log ? log10.((μ - σ, μ + σ)) : (μ - σ, μ + σ)
+    y_line = y_log ? 0.0 : 1.0
+
+    bp = vspan!(figure.current_axis.x, x_band...; color, alpha)
+    lp = hlines!(figure.current_axis.x, y_line; color, linestyle, linewidth)
+
+    # Put the post processing elements at the back of the plot
+    translate!(Accum, lp, 0, 0, -9)
+    translate!(Accum, bp, 0, 0, -10)
+
+    return (
+        [
+            [
+                PolyElement(; color=(color, alpha), strokewidth=0),
+                LineElement(; color, linestyle, linewidth),
+            ],
+        ],
+        [label],
+    )
 
 end
 
 """
-    compareMunozMateos2009(
-        simulation_paths::Vector{String},
+    ppMunozMateos2009Band!(
+        figure::Makie.Figure,
         quantity::Symbol;
         <keyword arguments>
-    )::Nothing
+    )::Tuple{Vector{Vector{<:LegendElement}},Vector{<:AbstractString}}
 
-Plot a surface density profile, comparing with the measurements from Muñoz-Mateos et al. (2009).
-
-!!! note
-
-    This method plots one quantity for several simulations in one figure.
+Draw the median and the ``1\\sigma`` band of a profile, from the 56 galaxies in Muñoz-Mateos et al. (2009), with a single legend entry for both.
 
 # Arguments
 
-  - `simulation_paths::Vector{String}`: Paths to the simulation directories, set in the code variable `OutputDir`. All the simulations will be plotted together.
+  - `figure::Makie.Figure`: Makie figure.
   - `quantity::Symbol`: Target quantity. The options are:
 
-      + `:Mdust`  -> Dust mass.
-      + `:Dtot`  -> Dust-to-gas ratio. Where the gas is defined as ``M_\\text{gas} = 1.36 \\, M_\\text{HI} + M_\\text{H2}`` by Muñoz-Mateos et al. (2009).
-  - `slice::IndexType=(:)`: Slice of the simulation, i.e. which snapshots will be plotted. It can be an integer (a single snapshot), a vector of integers (several snapshots), an `UnitRange` (e.g. 5:13), an `StepRange` (e.g. 5:2:13) or (:) (all snapshots). It works over the longest simulation. Starts at 1 and out of bounds indices are ignored.
-  - `output_path::String="."`: Path to the output folder.
-  - `trans_mode::Union{Symbol,Tuple{TranslationType,RotationType,Dict{Symbol,Vector{String}}}}=:all_box`: How to translate and rotate the cells/particles, before filtering with `filter_mode`. For options see [`selectTransformation`](@ref).
-  - `filter_mode::Union{Symbol,Tuple{Function,Dict{Symbol,Vector{String}}}}=:all`: Which cells/particles will be selected. For options see [`selectFilter`](@ref).
-  - `extra_filter::Function=filterNothing`: Filter function to be applied within [`daProfile`](@ref) after `trans_mode` and `filter_mode` are applied. See the required signature and examples in `./src/analysis/filters.jl`.
-  - `ff_request::Dict{Symbol,Vector{String}}=Dict{Symbol,Vector{String}}()`: Request dictionary for `extra_filter`.
-  - `ic_gens::Vector{<:Function}=[initialConditionFunction]`: Functions that generates a initial condition function for each of the ode components. Each must have the signature `ic_gen(data_dict::Dict, component::Symbol)::Union{Function,Nothing}`. See [`initialConditionFunction`](@ref) for an example. This keyword argument is only relevant if the target quantity is derived from one of the ode components (e.g. :H2).
-  - `r25s::Vector{<:Unitful.Length}=[25.0u"kpc"]`: R25 radius for each simulation.
-  - `band_colors::Vector{<:ColorType}=[WONG_BLUE, WONG_GREEN, WONG_PINK]`: Color for the Sun et al. (2022) data. The first if for the median lines, and the second and third are for the shaded regions (``1 \\sigma`` and ``2 \\sigma`` respectively).
-  - `sim_labels::Union{Vector{<:AbstractString},Nothing}=basename.(simulation_paths)`: Labels for the plot legend, one per simulation. Set it to `nothing` if you don't want a legend.
-  - `theme::Attributes=Theme()`: Plot theme that will take precedence over [`DEFAULT_THEME`](@ref).
+      + `:Mdust` -> ``\\log_{10} \\, \\Sigma_\\mathrm{dust}`` profile.
+      + `:Dtot`  -> ``\\log_{10}`` of the dust-to-gas ratio profile. Where the gas is defined as ``M_\\text{gas} = 1.36 \\, (M_\\text{HI} + M_\\text{H2})``.
+
+    The profiles are a function of ``R \\, / \\, R_{25}``.
+  - `color::ColorType=:black`: Color of the median line.
+  - `linestyle::LineStyleType=:dash`: Style of the median line.
+  - `linewidth::Int=3`: Width of the median line.
+  - `band_color::ColorType=:gray50`: Color of the ``1\\sigma`` band.
+  - `alpha::Float64=0.3`: Level of transparency of the ``1\\sigma`` band. 1.0 is completely opaque and 0.0 is completely transparent.
+  - `label::AbstractString="Muñoz-Mateos et al. (2009)"`: Label for the legend.
+
+# Returns
+
+  - A tuple with the elements for the legend:
+
+      + A `PolyElement` and a `LineElement`, to be used together as the marker.
+      + The label.
 
 # References
 
 J. Muñoz-Mateos et al. (2009). *RADIAL DISTRIBUTION OF STARS, GAS, AND DUST IN SINGS GALAXIES. II. DERIVED DUST PROPERTIES*. The Astrophysical Journal, **701(2)**, 1965. [doi:10.1088/0004-637X/701/2/1965](https://doi.org/10.1088/0004-637X/701/2/1965)
 """
-function compareMunozMateos2009(
-    simulation_paths::Vector{String},
+function ppMunozMateos2009Band!(
+    figure::Makie.Figure,
     quantity::Symbol;
-    slice::IndexType=(:),
-    output_path::String=".",
-    trans_mode::Union{Symbol,Tuple{TranslationType,RotationType,Dict{Symbol,Vector{String}}}}=:all_box,
-    filter_mode::Union{Symbol,Tuple{Function,Dict{Symbol,Vector{String}}}}=:all,
-    extra_filter::Function=filterNothing,
-    ff_request::Dict{Symbol,Vector{String}}=Dict{Symbol,Vector{String}}(),
-    ic_gens::Vector{<:Function}=[initialConditionFunction],
-    r25s::Vector{<:Unitful.Length}=[25.0u"kpc"],
-    band_colors::Vector{<:ColorType}=[WONG_BLUE, WONG_GREEN, WONG_PINK],
-    sim_labels::Union{Vector{<:AbstractString},Nothing}=basename.(simulation_paths),
-    theme::Attributes=Theme(),
-)::Nothing
+    color::ColorType=:black,
+    linestyle::LineStyleType=:dash,
+    linewidth::Int=3,
+    band_color::ColorType=:gray50,
+    alpha::Float64=0.3,
+    label::AbstractString="Muñoz-Mateos et al. (2009)",
+)::Tuple{Vector{Vector{<:LegendElement}},Vector{<:AbstractString}}
 
-    base_request = mergeRequests(
-        QTY_REGISTRY[:ode_dust_mass].request,
-        QTY_REGISTRY[:ode_neutral_mass].request,
-        ff_request,
-    )
-
-    translation, rotation, trans_request = selectTransformation(trans_mode, base_request)
-    filter_function, request = selectFilter(filter_mode, trans_request)
-
-    grids = [GalaxyInspector.LinearGrid(-0.0361 * r25, 1.346 * r25, 15) for r25 in r25s]
+    stats_profiles, R25 = load(MUNOZMATEOS2009_DATA_PATH, "stats_profiles", "R25")
 
     if quantity == :Mdust
-
-        plotSnapshot(
-            simulation_paths,
-            request,
-            [lines!];
-            output_path,
-            base_filename="$(quantity)_munoz_mateos_2009",
-            slice,
-            transform_box=true,
-            translation,
-            rotation,
-            filter_function,
-            da_functions=[daProfile],
-            da_args=[(:ode_dust_mass, ring(grids, i)) for i in eachindex(simulation_paths)],
-            da_kwargs=[
-                (;
-                    y_log=u"Msun * kpc^-2",
-                    r25=true,
-                    flat=true,
-                    total=true,
-                    cumulative=false,
-                    density=true,
-                    filter_function=extra_filter,
-                    ic_gen=ring(ic_gens, i),
-                ) for i in eachindex(simulation_paths)
-            ],
-            post_processing=ppMunozMateos2009!,
-            pp_args=(quantity,),
-            pp_kwargs=(; colors=band_colors),
-            yaxis_label=L"\log_{10} \, \Sigma_\mathrm{dust} \, / \, \mathrm{M_\odot \, kpc^{-2}}",
-            xaxis_label=L"R \, / \, R_{25}",
-            theme = merge(
-                theme,
-                Theme(
-                    size=(1200, 880),
-                    Axis=(aspect=nothing,),
-                    Legend=(nbanks=1, halign=:left, valign=:bottom),
-                ),
-            ),
-            sim_labels,
-        )
-
+        stats = stats_profiles[:logMdust]
     elseif quantity == :Dtot
-
-        temp_folder = joinpath(output_path, "_jld2")
-
-        plotSnapshot(
-            simulation_paths,
-            request,
-            [lines!];
-            output_path=temp_folder,
-            base_filename="$(quantity)_munoz_mateos_2009",
-            slice,
-            transform_box=true,
-            translation,
-            rotation,
-            filter_function,
-            da_functions=[daProfile],
-            da_args=[(:ode_dust_mass, ring(grids, i)) for i in eachindex(simulation_paths)],
-            da_kwargs=[
-                (;
-                    norm=:ode_neutral_mass,
-                    y_log=Unitful.NoUnits,
-                    r25=true,
-                    flat=true,
-                    total=true,
-                    cumulative=false,
-                    density=false,
-                    filter_function=extra_filter,
-                    ic_gen=ring(ic_gens, i),
-                ) for i in eachindex(simulation_paths)
-            ],
-            save_figures=false,
-            backup_results=true,
-        )
-
-        jld2_file = jldopen(joinpath(temp_folder, "Dtot_munoz_mateos_2009.jld2"), "r")
-
-        snapshots = keys(jld2_file)
-
-        current_theme = merge(
-            theme,
-            Theme(
-                size=(1200, 880),
-                Axis=(aspect=nothing,),
-                Legend=(nbanks=1, halign=:left, valign=:bottom),
-            ),
-            DEFAULT_THEME,
-            theme_latexfonts(),
-        )
-
-        for snap in snapshots
-
-            with_theme(current_theme) do
-
-                f = Figure()
-
-                ax = CairoMakie.Axis(
-                    f[1, 1];
-                    xlabel=L"R \, / \, R_{25}",
-                    ylabel=L"\log_{10} \, D_\mathrm{tot}",
-                )
-
-                    for (simulation_path, label) in zip(simulation_paths, sim_labels)
-
-                        x, y = jld2_file[snap][basename(simulation_path)]
-                        # Muñoz-Mateos et al. (2009) define gas as Mgas = 1.36 * (MHI + MH2)
-                        # but we already include He, so no need to multiply by 1.36 again
-                        lines!(ax, x, y; label)
-
-                    end
-
-                ppMunozMateos2009!(f, quantity; colors=band_colors)
-
-                axislegend(
-                    ax;
-                    position=(current_theme.Legend.halign[], current_theme.Legend.valign[]),
-                    nbanks=current_theme.Legend.nbanks[],
-                )
-
-                save(joinpath(output_path, "Dtot_munoz_mateos_2009.png"), f)
-
-            end
-
-        end
-
-        close(jld2_file)
-
-        rm(temp_folder; recursive=true)
-
+        stats = stats_profiles[:logDtot]
     else
-
-        throw(ArgumentError("compareMunozMateos2009: `quantity` can only be :Mdust or :Dtot, \
+        throw(ArgumentError("ppMunozMateos2009Band!: `quantity` can only be :Mdust or :Dtot, \
         but I got :$(quantity)"))
-
     end
 
-    return nothing
+    bp = band!(figure.current_axis.x, R25, stats[!, :low1], stats[!, :up1]; color=band_color, alpha)
+    lp = lines!(figure.current_axis.x, R25, stats[!, :median]; color, linestyle, linewidth)
+
+    # Put the post processing elements at the back of the plot
+    translate!(Accum, lp, 0, 0, -9)
+    translate!(Accum, bp, 0, 0, -10)
+
+    return (
+        [
+            [
+                PolyElement(; color=(band_color, alpha), strokewidth=0),
+                LineElement(; color, linestyle, linewidth),
+            ],
+        ],
+        [label],
+    )
+
+end
+
+@doc raw"""
+    ppMunozMateos2009Scaling!(
+        figure::Makie.Figure;
+        <keyword arguments>
+    )::Tuple{Vector{Vector{<:LegendElement}},Vector{<:AbstractString}}
+
+Draw the scaling of the dust-to-gas ratio with the oxygen abundance for a constant dust-to-metals ratio, normalised to the Milky Way, from Muñoz-Mateos et al. (2009) (Section 4.3.6, Equation 6), with a band for the scatter of the SINGS galaxies around it (a factor of ∼2).
+
+The x axis must be ``12 + \log_{10}(\mathrm{O/H})``. See [`DG_MW_MUNOZMATEOS2009_EQ6`](@ref) and [`SCATTER_MUNOZMATEOS2009_EQ6`](@ref).
+
+# Arguments
+
+  - `figure::Makie.Figure`: Makie figure.
+  - `x_range::Tuple{<:Real,<:Real}=(8.0, 9.6)`: Range of ``12 + \log_{10}(\mathrm{O/H})`` for the line and the band.
+  - `y_log::Bool=true`: If the y axis is the ``\log_{10}`` of the dust-to-gas ratio (`y_log` = true) or just the dust-to-gas ratio (`y_log` = false).
+  - `color::ColorType=:black`: Color of the line.
+  - `linestyle::LineStyleType=:dot`: Style of the line.
+  - `linewidth::Int=3`: Width of the line.
+  - `band_color::ColorType=:gray50`: Color of the band.
+  - `alpha::Float64=0.3`: Level of transparency of the band. 1.0 is completely opaque and 0.0 is completely transparent.
+  - `label::AbstractString="Muñoz-Mateos et al. (2009)"`: Label for the legend.
+
+# Returns
+
+  - A tuple with the elements for the legend:
+
+      + A `PolyElement` and a `LineElement`, to be used together as the marker.
+      + The label.
+
+# References
+
+J. Muñoz-Mateos et al. (2009). *RADIAL DISTRIBUTION OF STARS, GAS, AND DUST IN SINGS GALAXIES. II. DERIVED DUST PROPERTIES*. The Astrophysical Journal, **701(2)**, 1965. [doi:10.1088/0004-637X/701/2/1965](https://doi.org/10.1088/0004-637X/701/2/1965)
+"""
+function ppMunozMateos2009Scaling!(
+    figure::Makie.Figure;
+    x_range::Tuple{<:Real,<:Real}=(8.0, 9.6),
+    y_log::Bool=true,
+    color::ColorType=:black,
+    linestyle::LineStyleType=:dot,
+    linewidth::Int=3,
+    band_color::ColorType=:gray50,
+    alpha::Float64=0.3,
+    label::AbstractString="Muñoz-Mateos et al. (2009)",
+)::Tuple{Vector{Vector{<:LegendElement}},Vector{<:AbstractString}}
+
+    x_axis = range(x_range..., 101)
+
+    # log10 of the dust-to-gas ratio, and its scatter
+    y_axis = log10(DG_MW_MUNOZMATEOS2009_EQ6) .+ (x_axis .- OH_MW_MUNOZMATEOS2009_EQ6)
+    y_low  = y_axis .- SCATTER_MUNOZMATEOS2009_EQ6
+    y_high = y_axis .+ SCATTER_MUNOZMATEOS2009_EQ6
+
+    # Set the correct scale
+    if !y_log
+        y_axis = exp10.(y_axis)
+        y_low  = exp10.(y_low)
+        y_high = exp10.(y_high)
+    end
+
+    bp = band!(figure.current_axis.x, x_axis, y_low, y_high; color=band_color, alpha)
+    lp = lines!(figure.current_axis.x, x_axis, y_axis; color, linestyle, linewidth)
+
+    # Put the post processing elements at the back of the plot
+    translate!(Accum, lp, 0, 0, -9)
+    translate!(Accum, bp, 0, 0, -10)
+
+    return (
+        [
+            [
+                PolyElement(; color=(band_color, alpha), strokewidth=0),
+                LineElement(; color, linestyle, linewidth),
+            ],
+        ],
+        [label],
+    )
 
 end
 

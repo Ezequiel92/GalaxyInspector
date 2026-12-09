@@ -506,3 +506,152 @@ function cleanAbundances(Z::Real, X_Si::Real, X_C::Real)::NTuple{3,Float64}
     return z, x_si, x_c
 
 end
+
+"""
+    smoothProfile(
+        r::AbstractVector{<:Number},
+        y::AbstractVector{<:Number},
+        width::Number,
+    )::Vector{<:Number}
+
+Smooth a radial profile with a running mean over a window of `width`, weighting each bin by the area of its annulus.
+
+The bins are assumed to have the same width, so the area of each annulus is ∝ `r`. For a surface density profile, each value of the result is the mass within the window divided by its area. Empty bins (NaN values of `y`) are taken as 0.
+
+# Arguments
+
+  - `r::AbstractVector{<:Number}`: Bin centers of the profile (radial distances).
+  - `y::AbstractVector{<:Number}`: Values of the profile.
+  - `width::Number`: Full width of the running window, in the same units as `r`. A window narrower than the separation between bins leaves the profile unchanged (apart from empty bins, which are set to 0).
+
+# Returns
+
+  - The smoothed profile.
+"""
+function smoothProfile(
+    r::AbstractVector{<:Number},
+    y::AbstractVector{<:Number},
+    width::Number,
+)::Vector{<:Number}
+
+    (
+        length(r) == length(y) ||
+        throw(ArgumentError("smoothProfile: `r` and `y` must have the same length, but I got \
+        length(`r`) = $(length(r)) and length(`y`) = $(length(y))"))
+    )
+
+    # Empty bins have no mass
+    y_filled = map(x -> isnan(x) ? zero(x) : x, y)
+
+    return map(r) do r_i
+        window = abs.(r .- r_i) .<= width / 2
+        sum(r[window] .* y_filled[window]) / sum(r[window])
+    end
+
+end
+
+"""
+    computeProfiles(
+        simulation_paths::Vector{String},
+        slices::Vector{Int},
+        quantity::Symbol,
+        request::Dict{Symbol,Vector{String}},
+        grids::Vector{<:LinearGrid},
+        output_path::String;
+        <keyword arguments>
+    )::Vector{<:Vector{<:VecOrMat}}
+
+Compute the profile of `quantity` for each simulation, using [`daProfile`](@ref).
+
+The profiles are computed with [`plotSnapshot`](@ref), saved in `<output_path>/<base_filename>.jld2`, and read back from there.
+
+!!! note
+
+    The profiles are appended to `<output_path>/<base_filename>.jld2`, so that file should not exist beforehand.
+
+# Arguments
+
+  - `simulation_paths::Vector{String}`: Paths to the simulation directories, set in the code variable `OutputDir`.
+  - `slices::Vector{Int}`: Selects which snapshot to use for each simulation, starts at 1 and is independent of the number in the file name. If every snapshot is present, the relation is `slice` = (number in filename) + 1.
+  - `quantity::Symbol`: Quantity for the profile. For options see [`daProfile`](@ref).
+  - `request::Dict{Symbol,Vector{String}}`: Dictionary with the shape `cell/particle type` -> [`block`, `block`, `block`], with the data needed to compute `quantity`.
+  - `grids::Vector{<:LinearGrid}`: Linear grid for the profile of each simulation.
+  - `output_path::String`: Path to the folder where the profiles will be saved.
+  - `trans_mode::Union{Symbol,Tuple{TranslationType,RotationType,Dict{Symbol,Vector{String}}}}=:all_box`: How to translate and rotate the cells/particles, before filtering with `filter_mode`. For options see [`selectTransformation`](@ref).
+  - `filter_mode::Union{Symbol,Tuple{Function,Dict{Symbol,Vector{String}}}}=:all`: Which cells/particles will be selected. For options see [`selectFilter`](@ref).
+  - `da_kwargs::Union{NamedTuple,Vector{<:NamedTuple}}=(;)`: Keyword arguments for [`daProfile`](@ref). It can be a single named tuple, used for every simulation, or a vector with one named tuple for each simulation.
+  - `base_filename::String="<quantity>_profile"`: Name of the JLD2 file, without the extension.
+  - `kwargs...`: Extra keyword arguments for [`plotSnapshot`](@ref).
+
+# Returns
+
+  - A vector with the profile of each simulation, as a tuple with two vectors: the bin centers and the values of the profile.
+"""
+function computeProfiles(
+    simulation_paths::Vector{String},
+    slices::Vector{Int},
+    quantity::Symbol,
+    request::Dict{Symbol,Vector{String}},
+    grids::Vector{<:LinearGrid},
+    output_path::String;
+    trans_mode::Union{Symbol,Tuple{TranslationType,RotationType,Dict{Symbol,Vector{String}}}}=:all_box,
+    filter_mode::Union{Symbol,Tuple{Function,Dict{Symbol,Vector{String}}}}=:all,
+    da_kwargs::Union{NamedTuple,Vector{<:NamedTuple}}=(;),
+    base_filename::String="$(quantity)_profile",
+    kwargs...,
+)::Vector{<:Vector{<:VecOrMat}}
+
+    n_sims = length(simulation_paths)
+
+    (
+        length(slices) == length(grids) == n_sims ||
+        throw(ArgumentError("computeProfiles: `simulation_paths`, `slices` and `grids` must have \
+        the same length, but I got $(n_sims), $(length(slices)) and $(length(grids))"))
+    )
+
+    if da_kwargs isa NamedTuple
+        da_kwargs_list = fill(da_kwargs, n_sims)
+    else
+        (
+            length(da_kwargs) == n_sims ||
+            throw(ArgumentError("computeProfiles: `da_kwargs` must have one element for each \
+            simulation, but I got $(length(da_kwargs)) for $(n_sims) simulations"))
+        )
+        da_kwargs_list = da_kwargs
+    end
+
+    translation, rotation, trans_request = selectTransformation(trans_mode, request)
+    filter_function, request = selectFilter(filter_mode, trans_request)
+
+    for (simulation_path, slice, grid, da_kw) in zip(simulation_paths, slices, grids, da_kwargs_list)
+
+        plotSnapshot(
+            [simulation_path],
+            request,
+            [lines!];
+            output_path,
+            base_filename,
+            slice,
+            transform_box=true,
+            translation,
+            rotation,
+            filter_function,
+            da_functions=[daProfile],
+            da_args=[(quantity, grid)],
+            da_kwargs=[da_kw],
+            save_figures=false,
+            backup_results=true,
+            kwargs...,
+        )
+
+    end
+
+    # Read the profiles back, saved by `plotSnapshot` as "<snapshot>/<simulation>"
+    return jldopen(joinpath(output_path, "$(base_filename).jld2"), "r") do file
+        [
+            file["snap_$(lpad(slice - 1, 3, '0'))/$(basename(simulation_path))"]
+            for (simulation_path, slice) in zip(simulation_paths, slices)
+        ]
+    end
+
+end

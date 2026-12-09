@@ -711,6 +711,123 @@ C. Eibensteiner et al. (2024). *PHANGS-MeerKAT and MHONGOOSE HI observations of 
 """
 const SCATTER_EIBENSTEINER2024 = 0.18
 
+####################
+# Sun et al. (2020)
+####################
+
+@doc raw"""
+Factor ``f_\rho`` for the stellar density at the midplane, from Sun et al. (2020) (Section 4.2, Equation 13).
+
+```math
+\rho_\star = \frac{\Sigma_\star}{4 H_\star} = \frac{\Sigma_\star}{f_\rho \, R_\star} \, ,
+```
+
+It assumes an isothermal vertical profile, ``\rho_\star(z) \propto \mathrm{sech}^2(z / 2 H_\star)`` (van der Kruit 1988), and a fixed flattening of the stellar disc, ``R_\star / H_\star = 7.3`` (Kregel et al. 2002).
+
+# References
+
+P. C. van der Kruit (1988). *The three-dimensional distribution of light and mass in disks of spiral galaxies*. Astronomy and Astrophysics, **192**, 117. [1988A&A...192..117V](https://ui.adsabs.harvard.edu/abs/1988A%26A...192..117V)
+
+M. Kregel et al. (2002). *Flattening and truncation of stellar discs in edge-on spiral galaxies*. Monthly Notices of the Royal Astronomical Society, **334(3)**, 646. [doi:10.1046/j.1365-8711.2002.05556.x](https://doi.org/10.1046/j.1365-8711.2002.05556.x)
+
+J. Sun et al. (2020). *Dynamical Equilibrium in the Molecular ISM in 28 Nearby Star-forming Galaxies*. The Astrophysical Journal, **892(2)**, 148. [doi:10.3847/1538-4357/ab781c](https://doi.org/10.3847/1538-4357/ab781c)
+"""
+const RHO_STAR_FACTOR_SUN2020 = 0.54
+
+####################
+# Sun et al. (2022)
+####################
+
+"""
+Range of values of ``R / R_{25}`` where the median and 1σ band of the profiles in [`SUN2022_DATA_PATH`](@ref) are defined.
+
+# References
+
+J. Sun et al. (2022). *Molecular Cloud Populations in the Context of Their Host Galaxy Environments: A Multiwavelength Perspective*. The Astronomical Journal, **164(2)**, 43. [doi:10.3847/1538-3881/ac74bd](https://doi.org/10.3847/1538-3881/ac74bd)
+"""
+const R25_RANGE_SUN2022 = [0.03, 0.95]
+
+"""
+Width of the radial bins of the profiles in [`SUN2022_DATA_PATH`](@ref).
+
+# References
+
+J. Sun et al. (2022). *Molecular Cloud Populations in the Context of Their Host Galaxy Environments: A Multiwavelength Perspective*. The Astronomical Journal, **164(2)**, 43. [doi:10.3847/1538-3881/ac74bd](https://doi.org/10.3847/1538-3881/ac74bd)
+"""
+const RADIAL_BIN_SUN2022 = 0.5u"kpc"
+
+####################
+# Sun et al. (2023)
+####################
+
+@doc raw"""
+Feedback yield, ``\Upsilon_\mathrm{fb} = P_\mathrm{DE} / \Sigma_\mathrm{SFR}``, from Sun et al. (2023) (Section 3.4, Figure 4, fiducial method).
+
+Median and 16th–84th percentiles of the distribution over the 1.5 kpc regions of 48 galaxies, ``1.7^{+1.4}_{-0.8} \times 10^3 \, \mathrm{km \, s^{-1}}``.
+
+# References
+
+J. Sun et al. (2023). *Star Formation Laws and Efficiencies across 80 Nearby Galaxies*. The Astrophysical Journal Letters, **945(2)**, L19. [doi:10.3847/2041-8213/acbd9c](https://doi.org/10.3847/2041-8213/acbd9c)
+"""
+const FEEDBACK_YIELD_SUN2023 = (median=1.7e3u"km/s", low1=0.9e3u"km/s", up1=3.1e3u"km/s")
+
+"""
+Vertical velocity dispersion of the gas, used by Sun et al. (2023) (Section 2, item 5) for the dynamical equilibrium pressure, following Ostriker et al. (2010).
+
+# References
+
+E. C. Ostriker et al. (2010). *REGULATION OF STAR FORMATION RATES IN MULTIPHASE GALACTIC DISKS: A THERMAL/DYNAMICAL EQUILIBRIUM MODEL*. The Astrophysical Journal, **721(2)**, 975. [doi:10.1088/0004-637X/721/2/975](https://doi.org/10.1088/0004-637X/721/2/975)
+
+J. Sun et al. (2023). *Star Formation Laws and Efficiencies across 80 Nearby Galaxies*. The Astrophysical Journal Letters, **945(2)**, L19. [doi:10.3847/2041-8213/acbd9c](https://doi.org/10.3847/2041-8213/acbd9c)
+"""
+const SIGMA_GAS_Z_SUN2023 = 11.0u"km/s"
+
+######################
+# Leroy et al. (2008)
+######################
+
+@doc raw"""
+Stellar surface density at the HI-to-H2 transition (``\Sigma_\mathrm{H2} = \Sigma_\mathrm{HI}``) in nearby spirals, mean and standard deviation, from Leroy et al. (2008) (Section 5.2, Table 5).
+
+# References
+
+A. K. Leroy et al. (2008). *THE STAR FORMATION EFFICIENCY IN NEARBY GALAXIES: MEASURING WHERE GAS FORMS STARS EFFECTIVELY*. The Astronomical Journal, **136(6)**, 2782. [doi:10.1088/0004-6256/136/6/2782](https://doi.org/10.1088/0004-6256/136/6/2782)
+"""
+const ST_TRANSITION_LEROY2008 = (81.0 ± 25.0) * u"Msun * pc^-2"
+
+##############################
+# Muñoz-Mateos et al. (2009)
+##############################
+
+@doc raw"""
+Scaling of the dust-to-gas ratio with the oxygen abundance for a constant dust-to-metals ratio, normalised to the Milky Way, from Muñoz-Mateos et al. (2009) (Section 4.3.6, Equation 6), based on Draine et al. (2007).
+
+```math
+\log_{10} \frac{M_\mathrm{dust}}{M_\mathrm{gas}} = \log_{10} \mathrm{DG_{MW}} + [12 + \log_{10}(\mathrm{O/H})] - \mathrm{OH_{MW}} \, ,
+```
+
+where ``\mathrm{DG_{MW}}`` = `DG_MW_MUNOZMATEOS2009_EQ6` is the dust-to-gas ratio of the Milky Way, 0.01 / 1.36 (0.01 is the dust-to-hydrogen ratio, and the factor 1.36 accounts for helium and heavier elements), and ``\mathrm{OH_{MW}}`` = `OH_MW_MUNOZMATEOS2009_EQ6` is the gas-phase oxygen abundance of the Milky Way, adopted by Draine et al. (2007) (Section 7.1) from Cartledge et al. (2004). The oxygen abundances are in the KK04 calibration.
+
+# References
+
+S. I. B. Cartledge et al. (2004). *The Homogeneity of Interstellar Oxygen in the Galactic Disk*. The Astrophysical Journal, **613(2)**, 1037. [doi:10.1086/423270](https://doi.org/10.1086/423270)
+
+B. T. Draine et al. (2007). *Dust Masses, PAH Abundances, and Starlight Intensities in the SINGS Galaxy Sample*. The Astrophysical Journal, **663(2)**, 866. [doi:10.1086/518306](https://doi.org/10.1086/518306)
+
+J. Muñoz-Mateos et al. (2009). *RADIAL DISTRIBUTION OF STARS, GAS, AND DUST IN SINGS GALAXIES. II. DERIVED DUST PROPERTIES*. The Astrophysical Journal, **701(2)**, 1965. [doi:10.1088/0004-637X/701/2/1965](https://doi.org/10.1088/0004-637X/701/2/1965)
+"""
+const DG_MW_MUNOZMATEOS2009_EQ6 = 0.01 / 1.36
+const OH_MW_MUNOZMATEOS2009_EQ6 = 8.59
+
+"""
+Scatter of the radial profiles of the SINGS galaxies around the Milky Way scaling of the dust-to-gas ratio with the oxygen abundance (see [`DG_MW_MUNOZMATEOS2009_EQ6`](@ref)), in dex, from Muñoz-Mateos et al. (2009) (Section 4.3.6): they follow the scaling "within a factor of ∼2", for 12 + log10(O/H) > 8.9.
+
+# References
+
+J. Muñoz-Mateos et al. (2009). *RADIAL DISTRIBUTION OF STARS, GAS, AND DUST IN SINGS GALAXIES. II. DERIVED DUST PROPERTIES*. The Astrophysical Journal, **701(2)**, 1965. [doi:10.1088/0004-637X/701/2/1965](https://doi.org/10.1088/0004-637X/701/2/1965)
+"""
+const SCATTER_MUNOZMATEOS2009_EQ6 = log10(2.0)
+
 ####################################################################################################
 # Type aliases and structs
 ####################################################################################################
@@ -4373,4 +4490,3 @@ function fillRegistry!(; registry::Dict{Symbol, BaseQuantity}=QTY_REGISTRY)::Not
     return nothing
 
 end
-
