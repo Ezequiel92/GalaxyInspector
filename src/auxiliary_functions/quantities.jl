@@ -648,10 +648,14 @@ function computeProfiles(
 
     # Read the profiles back, saved by `plotSnapshot` as "<snapshot>/<simulation>"
     return jldopen(joinpath(output_path, "$(base_filename).jld2"), "r") do file
-        [
-            file["snap_$(lpad(slice - 1, 3, '0'))/$(basename(simulation_path))"]
-            for (simulation_path, slice) in zip(simulation_paths, slices)
-        ]
+
+        map(zip(simulation_paths, slices)) do (simulation_path, slice)
+
+            snapshot_number = makeSimulationTable(simulation_path)[slice, :numbers]
+            file["$(SNAP_BASENAME[])_$(snapshot_number)/$(basename(simulation_path))"]
+
+        end
+
     end
 
 end

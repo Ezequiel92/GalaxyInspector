@@ -5391,13 +5391,13 @@ function gasVelocityCubes(
             if row_major_order
                 # Go from column-major order (used in Julia, MATLAB, and Fortran) to
                 # row-major order (used in Python and C), for interoperability
-                hdf5_group["snap_$(snapshot_number)", shuffle=(), deflate=5] = permutedims(
+                hdf5_group["$(SNAP_BASENAME[])_$(snapshot_number)", shuffle=(), deflate=5] = permutedims(
                     data_matrix,
                     reverse(1:ndims(data_matrix)),
                 )
             else
                 # Stay in column-major order
-                hdf5_group["snap_$(snapshot_number)", shuffle=(), deflate=5] = data_matrix
+                hdf5_group["$(SNAP_BASENAME[])_$(snapshot_number)", shuffle=(), deflate=5] = data_matrix
             end
 
             # Read the time, scale factor, and redshift
@@ -5409,7 +5409,7 @@ function gasVelocityCubes(
             # Write the metadata
             ########################################################################################
 
-            attributes = attrs(hdf5_group["snap_$(snapshot_number)"])
+            attributes = attrs(hdf5_group["$(SNAP_BASENAME[])_$(snapshot_number)"])
 
             # Write the time metadata
             attributes["Time [Gyr]"]   = pt
@@ -5657,20 +5657,20 @@ function stellarVelocityCubes(
             if row_major_order
                 # Go from column-major order (used in Julia, MATLAB, and Fortran) to
                 # row-major order (used in Python and C), for interoperability
-                hdf5_group["snap_$(snapshot_number)", shuffle=(), deflate=5] = permutedims(
+                hdf5_group["$(SNAP_BASENAME[])_$(snapshot_number)", shuffle=(), deflate=5] = permutedims(
                     data_matrix,
                     reverse(1:ndims(data_matrix)),
                 )
             else
                 # Stay in column-major order
-                hdf5_group["snap_$(snapshot_number)", shuffle=(), deflate=5] = data_matrix
+                hdf5_group["$(SNAP_BASENAME[])_$(snapshot_number)", shuffle=(), deflate=5] = data_matrix
             end
 
             ########################################################################################
             # Write the metadata
             ########################################################################################
 
-            attributes = attrs(hdf5_group["snap_$(snapshot_number)"])
+            attributes = attrs(hdf5_group["$(SNAP_BASENAME[])_$(snapshot_number)"])
 
             # Read the time, scale factor, and redshift
             pt = ustrip.(u"Gyr", data_dict[:snap_data].physical_time)
