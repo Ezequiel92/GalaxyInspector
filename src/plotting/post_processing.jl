@@ -1572,7 +1572,7 @@ function ppBigiel2010!(
         skipto=50,
         header=false,
         ignorerepeated=true,
-        silencewarnings=true,
+        on_error=:collect,
     )
 
     table_2 = DataFrame(
@@ -1610,7 +1610,7 @@ function ppBigiel2010!(
         skipto=48,
         header=false,
         ignorerepeated=true,
-        silencewarnings=true,
+        on_error=:collect,
     )
 
     table_3 = DataFrame(
@@ -1823,7 +1823,7 @@ function ppSun2023!(
         skipto=58,
         header=false,
         ignorerepeated=true,
-        silencewarnings=true,
+        on_error=:collect,
     )
 
     clean_data = ifelse.(raw_data .=== missing, Inf, raw_data)
