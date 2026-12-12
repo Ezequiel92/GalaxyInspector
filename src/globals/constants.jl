@@ -835,7 +835,12 @@ const SCATTER_MUNOZMATEOS2009_EQ6 = log10(2.0)
 """
 Type for colors.
 """
-const ColorType = Union{ColorTypes.RGB,ColorTypes.RGBA,Symbol}
+const ColorType = Union{
+    ColorTypes.RGB,
+    ColorTypes.RGBA,
+    Symbol,
+    Tuple{Union{Symbol,ColorTypes.Colorant},<:Real},
+}
 
 """
 Type for line styles.
