@@ -116,6 +116,88 @@ function computeTemperature(
 
 end
 
+"""
+    computeTemperatureSF(
+        internal_energy::Vector{<:SpecificEnergy},
+        cold_fraction::Vector{<:Real};
+        <keyword arguments>
+    )::Vector{<:Unitful.Temperature}
+
+Compute the temperature of star-forming gas, using the two-phase model of Springel et al. (2003).
+
+The stored internal energy is the effective one, u_eff = (1 - x) * u_hot + x * u_c, where x is the
+cold mass fraction, u_c is the specific energy of the cold clouds (neutral gas at `T_COLD_CLOUDS`),
+and u_hot is the specific energy of the hot phase (taken as fully ionized). Given x, the hot phase
+holds the energy left after the cold clouds take theirs, (1 - x) * u_hot = u_eff - x * u_c.
+
+# Arguments
+
+  - `internal_energy::Vector{<:SpecificEnergy}`: Effective specific internal energy of every gas cell.
+  - `cold_fraction::Vector{<:Real}`: Mass fraction of cold clouds in every gas cell.
+  - `sf_model::Symbol=:mass_weighted`: Which temperature to return. The options are:
+
+      + `:mass_weighted` -> Mass-weighted mean temperature of the two phases, x * T_c + (1 - x) * T_hot.
+      + `:cold`          -> Temperature of the cold clouds, T_c.
+      + `:hot`           -> Temperature of the hot phase, T_hot (NaN if x = 1).
+
+# Returns
+
+  - The temperature of each gas cell.
+
+# References
+
+V. Springel et al. (2003). *Cosmological smoothed particle hydrodynamics simulations: a hybrid multiphase model for star formation*. Monthly Notices of the Royal Astronomical Society, **339(2)**, 289–311. [doi:10.1046/j.1365-8711.2003.06206.x](https://doi.org/10.1046/j.1365-8711.2003.06206.x)
+"""
+function computeTemperatureSF(
+    internal_energy::Vector{<:SpecificEnergy},
+    cold_fraction::Vector{<:Real};
+    sf_model::Symbol=:mass_weighted,
+)::Vector{<:Unitful.Temperature}
+
+    xH = HYDROGEN_MASSFRAC[]
+    γ  = GAMMA[]
+
+    # Mean molecular weights of fully neutral and fully ionized gas
+    # (the same ones AREPO uses for the cold clouds and the supernova energy)
+    μ_neutral = 4.0 / (1.0 + 3.0 * xH)
+    μ_ionized = 4.0 / (8.0 - 5.0 * (1.0 - xH))
+
+    # Specific energy of the cold clouds
+    u_c = Unitful.k * T_COLD_CLOUDS / ((γ - 1.0) * μ_neutral * Unitful.mp)
+
+    x = clamp.(cold_fraction, 0.0, 1.0)
+
+    # Energy of the hot phase per unit total mass, (1 - x) * u_hot
+    # Clipped at 0 in case a cell is slightly below the effective equation of state
+    hot_energy = @. max(internal_energy - x * u_c, zero(u_c))
+
+    if sf_model == :mass_weighted
+
+        # x * T_c + (1 - x) * T_hot, with T_hot = (γ - 1) * μ_ionized * mp * u_hot / k
+        T = @. x * T_COLD_CLOUDS + (γ - 1.0) * μ_ionized * Unitful.mp * hot_energy / Unitful.k
+
+        return uconvert.(u"K", T)
+
+    elseif sf_model == :cold
+
+        return fill(uconvert(u"K", T_COLD_CLOUDS), length(x))
+
+    elseif sf_model == :hot
+
+        T_hot = @. uconvert(u"K", (γ - 1.0) * μ_ionized * Unitful.mp * hot_energy / ((1.0 - x) * Unitful.k))
+
+        # Without hot phase (x = 1), its temperature is undefined
+        return ifelse.(x .< 1.0, T_hot, NaN * u"K")
+
+    else
+
+        throw(ArgumentError("computeTemperatureSF: `sf_model` can only be :mass_weighted, :cold, \
+        or :hot, but I got :$(sf_model)"))
+
+    end
+
+end
+
 ###################
 # Derive functions
 ###################

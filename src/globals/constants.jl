@@ -79,6 +79,15 @@ const ATOMIC_WEIGHTS = Dict(
     :Fe => 55.845, # Iron
 )
 
+"""
+Temperature of the cold clouds in the Springel et al. (2003) model (`TempClouds` in param.txt)
+
+# References
+
+V. Springel et al. (2003). *Cosmological smoothed particle hydrodynamics simulations: a hybrid multiphase model for star formation*. Monthly Notices of the Royal Astronomical Society, **339(2)**, 289–311. [doi:10.1046/j.1365-8711.2003.06206.x](https://doi.org/10.1046/j.1365-8711.2003.06206.x)
+"""
+const T_COLD_CLOUDS = 1000.0u"K"
+
 ###################
 # Kennicutt (1998)
 ###################
@@ -441,7 +450,7 @@ Path to the file with the Milky Way profiles from Mollá et al. (2015).
 
 # References
 
-M. Mollá et al. (2015). *Galactic chemical evolution: stellar yields and the initial mass function*. Monthly Notices of the Royal Astronomical Society **451(4)**, 3693–3708. [doi:10.1093/mnras/stv1102](https://doi.org/10.1093/mnras/stv1102)
+M. Mollá et al. (2015). *Galactic chemical evolution: stellar yields and the initial mass function*. Monthly Notices of the Royal Astronomical Society, **451(4)**, 3693–3708. [doi:10.1093/mnras/stv1102](https://doi.org/10.1093/mnras/stv1102)
 """
 const MOLLA2015_DATA_PATH = joinpath(@__DIR__, "../../experimental_data/molla_2015.csv")
 
@@ -469,7 +478,7 @@ Path to the file with the fits from McMillan (2011).
 
 # References
 
-P. J. McMillan (2011). *Mass models of the Milky Way*. Monthly Notices of the Royal Astronomical Society **414(3)**, 2446-2457. [doi:10.1111/j.1365-2966.2011.18564.x](https://doi.org/10.1111/j.1365-2966.2011.18564.x)
+P. J. McMillan (2011). *Mass models of the Milky Way*. Monthly Notices of the Royal Astronomical Society, **414(3)**, 2446-2457. [doi:10.1111/j.1365-2966.2011.18564.x](https://doi.org/10.1111/j.1365-2966.2011.18564.x)
 """
 const MCMILLAN2011_DATA_PATH = joinpath(@__DIR__, "../../experimental_data/mcmillan_2011.jld2")
 
@@ -529,7 +538,7 @@ Extinction factor from T. Güver et al. (2009).
 
 We assume that an atom mass is the proton mass.
 
-T. Güver et al. (2009). *The relation between optical extinction and hydrogen column density in the Galaxy*. Monthly Notices of the Royal Astronomical Society **400(4)**, 2050-2053. [doi:10.1111/j.1365-2966.2009.15598.x](https://doi.org/10.1111/j.1365-2966.2009.15598.x)
+T. Güver et al. (2009). *The relation between optical extinction and hydrogen column density in the Galaxy*. Monthly Notices of the Royal Astronomical Society, **400(4)**, 2050-2053. [doi:10.1111/j.1365-2966.2009.15598.x](https://doi.org/10.1111/j.1365-2966.2009.15598.x)
 """
 const EXTINCTION_FACTOR_NH = 17.7006u"Msun*pc^-2"
 

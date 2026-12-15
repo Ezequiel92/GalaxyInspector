@@ -587,20 +587,34 @@ end
 
 Compute the temperature of the gas cells in a snapshot.
 
+Cells that are not star forming at the snapshot time are treated as single-phase gas (see [`computeTemperature`](@ref)). Star-forming cells are treated with the two-phase model of Springel et al. (2003) (see [`computeTemperatureSF`](@ref)).
+
 # Arguments
 
   - `group::HDF5.Group`: The HDF5 group containing the gas particle data.
   - `file_path::String`: Path to the snapshot file.
   - `mmap::Bool=false`: Whether to use memory-mapping for reading the data blocks.
+  - `sf_model::Symbol=:mass_weighted`: Which temperature to assign to star-forming cells. The options are:
+
+      + `:mass_weighted` -> Mass-weighted mean temperature of the two phases, x * T_c + (1 - x) * T_hot.
+      + `:cold`          -> Temperature of the cold clouds, T_c (the phase holding most of the mass).
+      + `:hot`           -> Temperature of the hot ambient phase, T_hot (NaN if x = 1).
+      + `:effective`     -> Effective temperature, i.e. the single-phase formula applied to the effective
+                            internal energy (a proxy for the effective pressure, not a gas temperature).
 
 # Returns
 
   - The temperature of the gas cells.
+
+# References
+
+V. Springel et al. (2003). *Cosmological smoothed particle hydrodynamics simulations: a hybrid multiphase model for star formation*. Monthly Notices of the Royal Astronomical Society, **339(2)**, 289–311. [doi:10.1046/j.1365-8711.2003.06206.x](https://doi.org/10.1046/j.1365-8711.2003.06206.x)
 """
 function readTemperature(
     group::HDF5.Group,
     file_path::String;
     mmap::Bool=false,
+    sf_model::Symbol=:mass_weighted,
 )::Vector{<:Unitful.Temperature}
 
     if isfile(file_path)
@@ -617,6 +631,12 @@ function readTemperature(
 
     end
 
+    (
+        sf_model ∈ (:mass_weighted, :cold, :hot, :effective) ||
+        throw(ArgumentError("readTemperature: `sf_model` can only be :mass_weighted, :cold, \
+        :hot, or :effective, but I got :$(sf_model)"))
+    )
+
     # List of blocks needed to compute the temperature
     blocks = ["U   ", "NE  "]
 
@@ -630,7 +650,32 @@ function readTemperature(
     u  = readBlock("U   ", group; unit=units[1], mmap)
     ne = readBlock("NE  ", group; unit=units[2], mmap)
 
-    return computeTemperature(u, ne)
+    # Single-phase temperature for every cell
+    temperature = uconvert.(u"K", computeTemperature(u, ne))
+
+    # For the effective temperature, the single-phase formula is used for every cell
+    (sf_model == :effective) && return temperature
+
+    # Without the star formation blocks, every cell is treated as single-phase gas
+    (isBlockPresent("PARA", group) && isBlockPresent("COLF", group)) || return temperature
+
+    # Snapshot time (scale factor for cosmological simulations)
+    snapshot_time = HDF5.h5open(file_path, "r") do file
+        Float32(HDF5.read_attribute(file["Header"], "Time"))
+    end
+
+    # A cell is star forming if its last star-forming time is the snapshot time
+    para    = readBlock("PARA", group; unit=Unitful.NoUnits, mmap)
+    sf_idxs = findall(t -> Float32(t) == snapshot_time, para)
+
+    isempty(sf_idxs) && return temperature
+
+    # Cold mass fraction, from the last time each cell was star forming
+    colf = readBlock("COLF", group; unit=Unitful.NoUnits, mmap)
+
+    temperature[sf_idxs] .= computeTemperatureSF(u[sf_idxs], colf[sf_idxs]; sf_model)
+
+    return temperature
 
 end
 
