@@ -815,23 +815,35 @@ Scaling of the dust-to-gas ratio with the oxygen abundance for a constant dust-t
 \log_{10} \frac{M_\mathrm{dust}}{M_\mathrm{gas}} = \log_{10} \mathrm{DG_{MW}} + [12 + \log_{10}(\mathrm{O/H})] - \mathrm{OH_{MW}} \, ,
 ```
 
-where ``\mathrm{DG_{MW}}`` = `DG_MW_MUNOZMATEOS2009_EQ6` is the dust-to-gas ratio of the Milky Way, 0.01 / 1.36 (0.01 is the dust-to-hydrogen ratio, and the factor 1.36 accounts for helium and heavier elements), and ``\mathrm{OH_{MW}}`` = `OH_MW_MUNOZMATEOS2009_EQ6` is the gas-phase oxygen abundance of the Milky Way, adopted by Draine et al. (2007) (Section 7.1) from Cartledge et al. (2004). The oxygen abundances are in the KK04 calibration.
+where ``\mathrm{DG_{MW}}`` = `DG_MW_MUNOZMATEOS2009_EQ6` is the dust-to-gas ratio of the Milky Way, 0.01 / 1.36 (0.01 is the dust-to-hydrogen ratio of the Milky Way dust models of Draine & Li (2007), and the factor 1.36 accounts for helium and heavier elements), and ``\mathrm{OH_{MW}}`` = `OH_MW_MUNOZMATEOS2009_EQ6` is the oxygen abundance of the Milky Way at which the relation is anchored.
+
+Muñoz-Mateos et al. (2009) and Draine et al. (2007) (Section 7.1) anchor it at the gas-phase abundance of the local Milky Way, 8.59, from absorption-line studies of low-density sight lines (Cartledge et al. 2004). Here it is anchored instead at the total (gas + dust) abundance, 8.69, the solar value of Asplund et al. (2009), which is also the solar abundance used by AREPO. The simulated abundances include the oxygen locked in dust, so the anchor must include it too. Assuming that the total abundance of the ISM is solar, Cartledge et al. (2004) (Section 3) infer 86 ± 51 ppm of O in dust for their low-density sight lines, which together with the 390 ppm in the gas gives 12 + log10(O/H) = 8.68. Moustakas et al. (2010) (Section 5) also quote ∼0.1 dex of O in grains. As the slope is 1, using 8.69 instead of 8.59 lowers the relation by 0.10 dex at every abundance.
+
+The relation is anchored on the Milky Way itself, so it does not depend on the strong-line calibration of the observed abundances, as long as the abundances it is compared with are on the same (total) scale.
 
 # References
+
+M. Asplund et al. (2009). *The Chemical Composition of the Sun*. Annual Review of Astronomy and Astrophysics, **47**, 481. [doi:10.1146/annurev.astro.46.060407.145222](https://doi.org/10.1146/annurev.astro.46.060407.145222)
 
 S. I. B. Cartledge et al. (2004). *The Homogeneity of Interstellar Oxygen in the Galactic Disk*. The Astrophysical Journal, **613(2)**, 1037. [doi:10.1086/423270](https://doi.org/10.1086/423270)
 
 B. T. Draine et al. (2007). *Dust Masses, PAH Abundances, and Starlight Intensities in the SINGS Galaxy Sample*. The Astrophysical Journal, **663(2)**, 866. [doi:10.1086/518306](https://doi.org/10.1086/518306)
 
+J. Moustakas et al. (2010). *Optical Spectroscopy and Nebular Oxygen Abundances of the Spitzer/SINGS Galaxies*. The Astrophysical Journal Supplement Series, **190(2)**, 233. [doi:10.1088/0067-0049/190/2/233](https://doi.org/10.1088/0067-0049/190/2/233)
+
 J. Muñoz-Mateos et al. (2009). *RADIAL DISTRIBUTION OF STARS, GAS, AND DUST IN SINGS GALAXIES. II. DERIVED DUST PROPERTIES*. The Astrophysical Journal, **701(2)**, 1965. [doi:10.1088/0004-637X/701/2/1965](https://doi.org/10.1088/0004-637X/701/2/1965)
 """
 const DG_MW_MUNOZMATEOS2009_EQ6 = 0.01 / 1.36
-const OH_MW_MUNOZMATEOS2009_EQ6 = 8.59
+const OH_MW_MUNOZMATEOS2009_EQ6 = 8.69
 
 """
-Scatter of the radial profiles of the SINGS galaxies around the Milky Way scaling of the dust-to-gas ratio with the oxygen abundance (see [`DG_MW_MUNOZMATEOS2009_EQ6`](@ref)), in dex, from Muñoz-Mateos et al. (2009) (Section 4.3.6): they follow the scaling "within a factor of ∼2", for 12 + log10(O/H) > 8.9.
+Range around the Milky Way scaling of the dust-to-gas ratio with the oxygen abundance (see [`DG_MW_MUNOZMATEOS2009_EQ6`](@ref)) within which the SINGS galaxies lie, in dex: a factor of ∼2. Muñoz-Mateos et al. (2009) (Section 4.3.6) find it for the radial profiles, with KK04 abundances above 12 + log10(O/H) = 8.9, and Draine et al. (2007) (Section 7.1) for the integrated values, with PT05 abundances between 8.1 and 8.5.
+
+The band says where the SINGS galaxies lie relative to the relation (a dust-to-metals ratio between half and twice that of the Milky Way). It does not give their position on the x axis, which depends on the calibration of their abundances.
 
 # References
+
+B. T. Draine et al. (2007). *Dust Masses, PAH Abundances, and Starlight Intensities in the SINGS Galaxy Sample*. The Astrophysical Journal, **663(2)**, 866. [doi:10.1086/518306](https://doi.org/10.1086/518306)
 
 J. Muñoz-Mateos et al. (2009). *RADIAL DISTRIBUTION OF STARS, GAS, AND DUST IN SINGS GALAXIES. II. DERIVED DUST PROPERTIES*. The Astrophysical Journal, **701(2)**, 1965. [doi:10.1088/0004-637X/701/2/1965](https://doi.org/10.1088/0004-637X/701/2/1965)
 """

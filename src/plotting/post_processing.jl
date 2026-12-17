@@ -3479,9 +3479,9 @@ end
         <keyword arguments>
     )::Tuple{Vector{Vector{<:LegendElement}},Vector{<:AbstractString}}
 
-Draw the scaling of the dust-to-gas ratio with the oxygen abundance for a constant dust-to-metals ratio, normalised to the Milky Way, from Muñoz-Mateos et al. (2009) (Section 4.3.6, Equation 6), with a band for the scatter of the SINGS galaxies around it (a factor of ∼2).
+Draw the scaling of the dust-to-gas ratio with the oxygen abundance for a constant dust-to-metals ratio, normalised to the Milky Way, from Muñoz-Mateos et al. (2009) (Section 4.3.6, Equation 6), with a band of a factor of ∼2 around it, within which the SINGS galaxies lie.
 
-The x axis must be ``12 + \log_{10}(\mathrm{O/H})``. See [`DG_MW_MUNOZMATEOS2009_EQ6`](@ref) and [`SCATTER_MUNOZMATEOS2009_EQ6`](@ref).
+The x axis must be the total (gas + dust) ``12 + \log_{10}(\mathrm{O/H})``, on the same scale as the solar abundances of Asplund et al. (2009), as for the simulated abundances. See [`DG_MW_MUNOZMATEOS2009_EQ6`](@ref) and [`SCATTER_MUNOZMATEOS2009_EQ6`](@ref).
 
 # Arguments
 
@@ -3504,6 +3504,8 @@ The x axis must be ``12 + \log_{10}(\mathrm{O/H})``. See [`DG_MW_MUNOZMATEOS2009
 
 # References
 
+M. Asplund et al. (2009). *The Chemical Composition of the Sun*. Annual Review of Astronomy and Astrophysics, **47**, 481. [doi:10.1146/annurev.astro.46.060407.145222](https://doi.org/10.1146/annurev.astro.46.060407.145222)
+
 J. Muñoz-Mateos et al. (2009). *RADIAL DISTRIBUTION OF STARS, GAS, AND DUST IN SINGS GALAXIES. II. DERIVED DUST PROPERTIES*. The Astrophysical Journal, **701(2)**, 1965. [doi:10.1088/0004-637X/701/2/1965](https://doi.org/10.1088/0004-637X/701/2/1965)
 """
 function ppMunozMateos2009Scaling!(
@@ -3520,7 +3522,8 @@ function ppMunozMateos2009Scaling!(
 
     x_axis = range(x_range..., 101)
 
-    # log10 of the dust-to-gas ratio, and its scatter
+    # log10 of the dust-to-gas ratio, anchored at the total (gas + dust) oxygen
+    # abundance of the Milky Way, and the factor of 2 around it
     y_axis = log10(DG_MW_MUNOZMATEOS2009_EQ6) .+ (x_axis .- OH_MW_MUNOZMATEOS2009_EQ6)
     y_low  = y_axis .- SCATTER_MUNOZMATEOS2009_EQ6
     y_high = y_axis .+ SCATTER_MUNOZMATEOS2009_EQ6
@@ -3532,7 +3535,7 @@ function ppMunozMateos2009Scaling!(
         y_high = exp10.(y_high)
     end
 
-    bp = band!(figure.current_axis.x, x_axis, y_low, y_high; color=(band_color, alpha))
+    bp = band!(figure.current_axis.x, x_axis, y_low, y_high; color=band_color, alpha)
     lp = lines!(figure.current_axis.x, x_axis, y_axis; color, linestyle, linewidth)
 
     # Put the post processing elements at the back of the plot
