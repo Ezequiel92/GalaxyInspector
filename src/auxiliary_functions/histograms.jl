@@ -259,6 +259,8 @@ end
 
 Estimate R25 (radius at which the B-band surface brightness falls to 25 mag * arcsec^−2).
 
+R25 is estimated as ``4 \, R_\mathrm{d}``, where ``R_\mathrm{d}`` is the scale length of the stellar disc, obtained by fitting the face-on stellar surface density profile with an exponential law, ``\Sigma_\star(r) = \Sigma_0 \exp(-r / R_\mathrm{d})``. The fit goes from `bulge_cut` (to ignore the bulge) to the radius that encloses 95% of the stellar mass (to ignore the outskirts of the disc and the stellar halo). For small galaxies, where `bulge_cut` is not well inside that radius, the inner limit is reduced to a third of it.
+
 # Arguments
 
   - `positions::Matrix{<:Unitful.Length}`: Positions of the stellar particles. Each column is a cell/particle and each row a dimension.
@@ -267,7 +269,7 @@ Estimate R25 (radius at which the B-band surface brightness falls to 25 mag * ar
 
 # Returns
 
-  - R25. It returns NaN if any of the input arrays are empty.
+  - R25. It returns NaN if any of the input arrays are empty, or if there are too few non-empty bins for the fit.
 """
 function computeR25(
     positions::Matrix{<:Unitful.Length},
@@ -283,10 +285,27 @@ function computeR25(
         return NaN * u"kpc"
     end
 
-    grid = LinearGrid(bulge_cut, 15.0u"kpc", 60)
+    # Fraction of the stellar mass enclosed by the outer limit of the fit
+    mass_fraction = 0.95
 
-    # Compute the distances of the particles to the origin of the grid
-    distances = colwise(Euclidean(), positions[1:2, :], grid.origin[1:2])
+    # Number of radial bins for the fit
+    n_bins = 60
+
+    # Minimum number of non-empty bins for the fit
+    min_bins = 5
+
+    # Projected (face-on) distance of each stellar particle to the origin
+    distances = colwise(Euclidean(), positions[1:2, :], zeros(eltype(positions), 2))
+
+    # Outer limit of the fit: face-on radius enclosing `mass_fraction` of the stellar mass
+    order    = sortperm(distances)
+    cum_mass = cumsum(masses[order])
+    r_out    = distances[order[searchsortedfirst(cum_mass, mass_fraction * cum_mass[end])]]
+
+    # Inner limit of the fit: the bulge radius, unless the galaxy is too small for it
+    r_in = min(bulge_cut, r_out / 3.0)
+
+    grid = LinearGrid(r_in, r_out, n_bins)
 
     # Compute the stellar density profile
     profile = histogram1D(distances, masses, grid; empty_nan=false) ./ grid.bin_size_2D
@@ -294,10 +313,22 @@ function computeR25(
     r  = ustrip.(u"kpc", grid.x_axis)
     Σs = ustrip.(u"Msun * kpc^-2", profile)
 
+    # Leave out the empty bins, as the exponential fit works with log(Σs)
+    non_empty = Σs .> 0.0
+
+    if count(non_empty) < min_bins
+        (
+            LOGGING[] &&
+            @warn("computeR25: There are only $(count(non_empty)) non-empty bins between \
+            $(r_in) and $(r_out), too few for the fit, I will return NaN")
+        )
+        return NaN * u"kpc"
+    end
+
     # Fit the density profile to Σs = Σ0 * exp(- r / Rd)
     # Rd: stellar disc scale length
     # Σ0: central surface density
-    prob = CurveFitProblem(r, Σs)
+    prob = CurveFitProblem(r[non_empty], Σs[non_empty])
     # Use y = b * exp(a * x) for the fitting
     # sol.u[1] = a = -1.0 / Rd
     # sol.u[2] = b = Σ0
