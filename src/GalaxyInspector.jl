@@ -147,6 +147,7 @@ export fractionChange
 export cellState
 export simulationReport
 export quantityReport
+export compareGasObservations
 
 #################
 # Initialization

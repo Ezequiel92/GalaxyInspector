@@ -10301,3 +10301,437 @@ function quantityReport(
     return nothing
 
 end
+
+"""
+    compareGasObservations(
+        simulation_paths::Vector{String},
+        slices::Vector{Int};
+        <keyword arguments>
+    )::Nothing
+
+Compare the gas of the simulations with observations of nearby disc galaxies, in a 2x2 figure:
+
+  - Top left: radial profile of the molecular-to-atomic ratio, ``R_\\mathrm{mol} = \\Sigma_\\mathrm{H2} / \\Sigma_\\mathrm{HI}`` (Sun et al. 2022).
+  - Top right: radial profile of the molecular depletion time, ``\\tau_\\mathrm{dep} = \\Sigma_\\mathrm{H2} / \\Sigma_\\mathrm{SFR}`` (Sun et al. 2022).
+  - Bottom left: ``R_\\mathrm{mol}`` as a function of the stellar surface density, ``\\Sigma_\\star`` (Sun et al. 2022), with the HI-to-H2 transition from Leroy et al. (2008).
+  - Bottom right: resolved molecular Kennicutt-Schmidt law (Sun et al. 2023).
+
+The profiles go from `R25_RANGE_SUN2022[1]` to `R25_RANGE_SUN2022[2]` (in units of ``R_{25}``), in bins of `RADIAL_BIN_SUN2022`, as the observations. Both gas masses include helium, as in Sun et al. (2022). In the bottom left panel, each radial bin of the profiles is one point, and the x axis covers the range of ``\\Sigma_\\star`` of the observations (the points of the simulations outside of it are left out).
+
+The Kennicutt-Schmidt law is computed as in [`kennicuttSchmidtLaw`](@ref) with `quantity` = :molecular, `reduce_grid` = :square, and `plot_type` = :scatter: the face-on projection of a cube of side `ks_grid_size`, in pixels of side `ks_bin_size`, in physical units, with the SFR given by the stars younger than `age_limit`. As in that function, `extra_filter` is not applied to the Kennicutt-Schmidt law (the cube already limits the volume).
+
+!!! note
+
+    This method plots several simulations in one figure, `gas_observations.png`.
+
+# Arguments
+
+  - `simulation_paths::Vector{String}`: Paths to the simulation directories, set in the code variable `OutputDir`. All the simulations will be plotted together.
+  - `slices::Vector{Int}`: Selects which snapshot to plot for each simulation, starts at 1 and is independent of the number in the file name. If every snapshot is present, the relation is `slice` = (number in filename) + 1.
+  - `output_path::String="."`: Path to the output folder.
+  - `trans_mode::Union{Symbol,Tuple{TranslationType,RotationType,Dict{Symbol,Vector{String}}}}=:all_box`: How to translate and rotate the cells/particles, before filtering with `filter_mode`. For options see [`selectTransformation`](@ref).
+  - `filter_mode::Union{Symbol,Tuple{Function,Dict{Symbol,Vector{String}}}}=:all`: Which cells/particles will be selected. For options see [`selectFilter`](@ref).
+  - `extra_filter::Function=filterNothing`: Filter function to be applied within [`daProfile`](@ref) after `trans_mode` and `filter_mode` are applied, for the profiles only. See the required signature and examples in `./src/analysis/filters.jl`.
+  - `ff_request::Dict{Symbol,Vector{String}}=Dict{Symbol,Vector{String}}()`: Request dictionary for `extra_filter`.
+  - `ic_gens::Vector{<:Function}=[initialConditionFunction]`: Functions that generates a initial condition function for each of the ode components. Each must have the signature `ic_gen(data_dict::Dict, component::Symbol)::Union{Function,Nothing}`. See [`initialConditionFunction`](@ref) for an example.
+  - `r25s::Union{Vector{<:Unitful.Length},Nothing}=nothing`: R25 radius for each simulation. If set to `nothing`, it will be computed with [`computeR25`](@ref).
+  - `ks_grid_size::Unitful.Length=30.0u"kpc"`: Physical side length of the grid for the Kennicutt-Schmidt law.
+  - `ks_bin_size::Unitful.Length=1.5u"kpc"`: Physical side length of the pixels for the Kennicutt-Schmidt law. It should divide `ks_grid_size` exactly, and be a multiple of 150 pc.
+  - `age_limit::Unitful.Time=AGE_RESOLUTION[]`: Maximum age of the stars for the SFR surface density of the Kennicutt-Schmidt law.
+  - `ks_limits::NTuple{4,<:Real}=(-2.5, 3.5, -4.5, 0.5)`: Axis limits of the Kennicutt-Schmidt panel, (x_min, x_max, y_min, y_max).
+  - `ks_pp_kwargs::NamedTuple=(; color=(:gray40, 0.5))`: Keyword arguments for [`ppSun2023!`](@ref). The units are always set to M⊙ pc^-2 and M⊙ yr^-1 kpc^-2.
+  - `sim_labels::Union{Vector{<:AbstractString},Nothing}=basename.(simulation_paths)`: Labels for the plot legend, one per simulation. Set it to `nothing` if you don't want a legend for the simulations.
+  - `colors::Vector{<:ColorType}=Makie.wong_colors()[2:end]`: List of colors for the simulations.
+  - `theme::Attributes=Theme()`: Plot theme that will take precedence over [`DEFAULT_THEME`](@ref).
+
+# References
+
+A. K. Leroy et al. (2008). *THE STAR FORMATION EFFICIENCY IN NEARBY GALAXIES: MEASURING WHERE GAS FORMS STARS EFFECTIVELY*. The Astronomical Journal, **136(6)**, 2782. [doi:10.1088/0004-6256/136/6/2782](https://doi.org/10.1088/0004-6256/136/6/2782)
+
+J. Sun et al. (2022). *Molecular Cloud Populations in the Context of Their Host Galaxy Environments: A Multiwavelength Perspective*. The Astronomical Journal, **164(2)**, 43. [doi:10.3847/1538-3881/ac74bd](https://doi.org/10.3847/1538-3881/ac74bd)
+
+J. Sun et al. (2023). *Star Formation Laws and Efficiencies across 80 Nearby Galaxies*. The Astrophysical Journal Letters, **945(2)**, L19. [doi:10.3847/2041-8213/acbd9c](https://doi.org/10.3847/2041-8213/acbd9c)
+"""
+function compareGasObservations(
+    simulation_paths::Vector{String},
+    slices::Vector{Int};
+    output_path::String=".",
+    trans_mode::Union{Symbol,Tuple{TranslationType,RotationType,Dict{Symbol,Vector{String}}}}=:all_box,
+    filter_mode::Union{Symbol,Tuple{Function,Dict{Symbol,Vector{String}}}}=:all,
+    extra_filter::Function=filterNothing,
+    ff_request::Dict{Symbol,Vector{String}}=Dict{Symbol,Vector{String}}(),
+    ic_gens::Vector{<:Function}=[initialConditionFunction],
+    r25s::Union{Vector{<:Unitful.Length},Nothing}=nothing,
+    ks_grid_size::Unitful.Length=30.0u"kpc",
+    ks_bin_size::Unitful.Length=1.5u"kpc",
+    age_limit::Unitful.Time=AGE_RESOLUTION[],
+    ks_limits::NTuple{4,<:Real}=(-2.5, 3.5, -4.5, 0.5),
+    ks_pp_kwargs::NamedTuple=(; color=(:gray40, 0.5)),
+    sim_labels::Union{Vector{<:AbstractString},Nothing}=basename.(simulation_paths),
+    colors::Vector{<:ColorType}=Makie.wong_colors()[2:end],
+    theme::Attributes=Theme(),
+)::Nothing
+
+    mkpath(output_path)
+
+    if isnothing(r25s)
+        r25s = computeR25(simulation_paths, slices; trans_mode, filter_mode)
+    end
+
+    ################################################################################################
+    # Profiles of the simulations
+    ################################################################################################
+
+    # Simulation quantity for each profile
+    # Both gas masses include helium, as in Sun et al. (2022)
+    # Σ⋆ is not plotted as a profile, but it is the x axis of the R_mol vs Σ⋆ panel
+    quantities = [
+        :HI  => :ode_atomic_mass,
+        :H2  => :ode_molecular_mass,
+        :St  => :stellar_mass,
+        :SFR => :observational_sfr,
+    ]
+
+    r_min, r_max = R25_RANGE_SUN2022
+
+    grids = [
+        LinearGrid(r_min * r25, r_max * r25, ceil(Int, (r_max - r_min) * r25 / RADIAL_BIN_SUN2022))
+        for r25 in r25s
+    ]
+
+    temp_folder = joinpath(output_path, "_gas_observations")
+    rm(temp_folder; force=true, recursive=true)
+    mkpath(temp_folder)
+
+    # log10 profile of each quantity (in M⊙ pc^-2 or M⊙ yr^-1 pc^-2), for each simulation
+    raw_profiles = Dict(
+        name => computeProfiles(
+            simulation_paths,
+            slices,
+            quantity,
+            mergeRequests(QTY_REGISTRY[quantity].request, ff_request),
+            grids,
+            temp_folder;
+            trans_mode,
+            filter_mode,
+            da_kwargs=[
+                (;
+                    y_log=QTY_REGISTRY[quantity].unit / u"pc"^2,
+                    r25=true,
+                    flat=true,
+                    total=true,
+                    cumulative=false,
+                    density=true,
+                    filter_function=extra_filter,
+                    ic_gen=ring(ic_gens, i),
+                ) for i in eachindex(simulation_paths)
+            ],
+        ) for (name, quantity) in quantities
+    )
+
+    rm(temp_folder; recursive=true)
+
+    # R / R25 of each simulation (every profile of a simulation has the same grid)
+    radii = [first(profile) for profile in raw_profiles[:St]]
+
+    # log10 profiles of each simulation
+    profiles = [
+        Dict(name => last(raw_profiles[name][i]) for name in first.(quantities))
+        for i in eachindex(simulation_paths)
+    ]
+
+    for profile in profiles
+        # log10 R_mol and log10 τ_dep [Gyr]
+        profile[:Rmol] = profile[:H2] .- profile[:HI]
+        profile[:tdep] = profile[:H2] .- profile[:SFR] .- 9.0
+    end
+
+    ################################################################################################
+    # R_mol vs Σ⋆ of the simulations
+    ################################################################################################
+
+    # Range of log10 Σ⋆ of the observations, which are in bins of 0.1 dex
+    log_St = load(SUN2022_DATA_PATH, "Rmol_vs_St")[!, :log_St]
+    rmol_x_limits = (minimum(log_St) - 0.05, maximum(log_St) + 0.05)
+
+    # (log10 Σ⋆, log10 R_mol) for each simulation, sorted by Σ⋆ (so the lines do not zigzag where
+    # Σ⋆ is not monotonic with radius), and without the points outside of the x axis
+    rmol_points = map(profiles) do profile
+
+        idxs = sortperm(profile[:St])
+        x    = profile[:St][idxs]
+        y    = ifelse.(rmol_x_limits[1] .<= x .<= rmol_x_limits[2], profile[:Rmol][idxs], NaN)
+
+        (x, y)
+
+    end
+
+    ################################################################################################
+    # Resolved molecular Kennicutt-Schmidt law of the simulations (as in kennicuttSchmidtLaw)
+    ################################################################################################
+
+    # High resolution voxels, later reduced to pixels of side `ks_bin_size`
+    voxel_size    = 150.0u"pc"
+    hr_n_bins     = round(Int, uconvert(Unitful.NoUnits, ks_grid_size / voxel_size))
+    lr_n_bins     = round(Int, uconvert(Unitful.NoUnits, ks_grid_size / ks_bin_size))
+    reduce_factor = hr_n_bins ÷ lr_n_bins
+    ks_grid       = CubicGrid(ks_grid_size, reduce_factor * lr_n_bins)
+
+    # log10 of the time to go from the stellar surface density to the SFR surface density
+    log10Δt = log10(ustrip(u"yr", age_limit))
+
+    temp_folder = joinpath(output_path, "_gas_observations_ks")
+    rm(temp_folder; force=true, recursive=true)
+    mkpath(temp_folder)
+
+    # Requests, transformations, and filters for the stellar and molecular maps
+    st_translation, st_rotation, st_trans_request = selectTransformation(
+        trans_mode,
+        Dict(:stellar => ["MASS", "POS ", "GAGE"]),
+    )
+    st_filter_function, st_request = selectFilter(filter_mode, st_trans_request)
+
+    gas_translation, gas_rotation, gas_trans_request = selectTransformation(
+        trans_mode,
+        mergeRequests(QTY_REGISTRY[:generic_mass].request, Dict(:gas => ["POS ", "RHO "])),
+    )
+    gas_filter_function, gas_request = selectFilter(filter_mode, gas_trans_request)
+
+    # Kennicutt-Schmidt maps must be in physical units even for cosmological simulations
+    og_pu_value = PHYSICAL_UNITS[]
+    PHYSICAL_UNITS[] = true
+
+    # (log10 Σ_H2 [M⊙ pc^-2], log10 Σ_SFR [M⊙ yr^-1 kpc^-2]) of the pixels, for each simulation
+    ks_points = try
+
+        map(eachindex(simulation_paths)) do i
+
+            simulation_path = simulation_paths[i]
+            slice           = slices[i]
+            ic_gen          = ring(ic_gens, i)
+
+            # Stellar mass of the stars younger than `age_limit`, in M⊙ kpc^-2
+            plotSnapshot(
+                [simulation_path],
+                st_request,
+                [heatmap!];
+                output_path=temp_folder,
+                base_filename="stellar_mass",
+                slice,
+                transform_box=true,
+                translation=st_translation,
+                rotation=st_rotation,
+                filter_function=st_filter_function,
+                da_functions=[daDensity2DProjection],
+                da_args=[(ks_grid, :stellar, :particles)],
+                da_kwargs=[
+                    (;
+                        reduce_grid=:square,
+                        reduce_factor,
+                        m_unit=u"Msun",
+                        l_unit=u"kpc",
+                        filter_function=dd->filterByStellarAge(dd; max_age=age_limit),
+                        ic_gen,
+                    ),
+                ],
+                x_unit=u"kpc",
+                y_unit=u"kpc",
+                save_figures=false,
+                backup_results=true,
+            )
+
+            # Molecular mass (including the stellar fraction of our model, as in
+            # kennicuttSchmidtLaw), in M⊙ pc^-2
+            if isSimSFM(simulation_path)
+                component = :ode_molecular_stellar
+            else
+                component = :br_molecular
+            end
+
+            plotSnapshot(
+                [simulation_path],
+                gas_request,
+                [heatmap!];
+                output_path=temp_folder,
+                base_filename="molecular",
+                slice,
+                transform_box=true,
+                translation=gas_translation,
+                rotation=gas_rotation,
+                filter_function=gas_filter_function,
+                da_functions=[daDensity2DProjection],
+                da_args=[(ks_grid, component, :cells)],
+                da_kwargs=[
+                    (;
+                        reduce_grid=:square,
+                        reduce_factor,
+                        m_unit=u"Msun",
+                        l_unit=u"pc",
+                        ic_gen,
+                    ),
+                ],
+                x_unit=u"kpc",
+                y_unit=u"kpc",
+                save_figures=false,
+                backup_results=true,
+            )
+
+            snapshot_number = makeSimulationTable(simulation_path)[slice, :numbers]
+            address         = "$(SNAP_BASENAME[])_$(snapshot_number)/$(basename(simulation_path))"
+
+            x = vec(jldopen(file -> file[address][3], joinpath(temp_folder, "molecular.jld2"), "r"))
+            y = vec(jldopen(file -> file[address][3], joinpath(temp_folder, "stellar_mass.jld2"), "r"))
+
+            # Pixels without molecular gas or young stars are not shown
+            keep = isfinite.(x) .& isfinite.(y)
+
+            (x[keep], y[keep] .- log10Δt)
+
+        end
+
+    finally
+
+        # Restore the original value of `PHYSICAL_UNITS`
+        PHYSICAL_UNITS[] = og_pu_value
+
+        rm(temp_folder; force=true, recursive=true)
+
+    end
+
+    ################################################################################################
+    # Figure
+    ################################################################################################
+
+    # (profile, y label) for each panel of the top row
+    profile_panels = [
+        (:Rmol, L"\log_{10} \, \Sigma_\mathrm{H2} \, / \, \Sigma_\mathrm{HI}"),
+        (:tdep, L"\log_{10} \, \tau_\mathrm{dep} \, / \, \mathrm{Gyr}"),
+    ]
+
+    linewidth = 4
+
+    current_theme = merge(
+        theme,
+        Theme(
+            size=(1700, 1500),
+            figure_padding=(5, 25, 5, 10),
+            palette=(linestyle=[:solid],),
+            Axis=(aspect=nothing,),
+            Legend=(nbanks=1, halign=:right, valign=:top, labelsize=35, patchsize=(50, 50)),
+            Lines=(; linewidth),
+            Scatter=(markersize=11,),
+        ),
+        DEFAULT_THEME,
+        theme_latexfonts(),
+    )
+
+    with_theme(current_theme) do
+
+        f = Figure()
+
+        markers = current_theme[:palette][:marker][]
+
+        ############################################################################################
+        # Top row: radial profiles of R_mol and τ_dep
+        ############################################################################################
+
+        for (col, (quantity, ylabel)) in pairs(profile_panels)
+
+            ax = CairoMakie.Axis(
+                f[1, col];
+                xlabel=L"R \, / \, R_{25}",
+                ylabel,
+                limits=(0.0, 1.0, nothing, nothing),
+                xticks=0.0:0.2:1.0,
+            )
+
+            pp_legend = ppSun2022Band!(f, quantity; linewidth, label="Sun+22")
+
+            sim_lines = [
+                lines!(ax, x, profile[quantity]; color=ring(colors, j))
+                for (j, (x, profile)) in enumerate(zip(radii, profiles))
+            ]
+
+            # Every panel names its observations, and the first one also the simulations
+            if col == 1 && !isnothing(sim_labels)
+                Makie.Legend(f[1, col], [pp_legend[1]..., sim_lines...], [pp_legend[2]..., sim_labels...])
+            else
+                Makie.Legend(f[1, col], pp_legend...)
+            end
+
+        end
+
+        ############################################################################################
+        # Bottom left: R_mol vs Σ⋆
+        ############################################################################################
+
+        ax = CairoMakie.Axis(
+            f[2, 1];
+            xlabel=L"\log_{10} \, \Sigma_\star \, / \, \mathrm{M_\odot \, pc^{-2}}",
+            ylabel=L"\log_{10} \, \Sigma_\mathrm{H2} \, / \, \Sigma_\mathrm{HI}",
+            limits=(rmol_x_limits..., nothing, nothing),
+            xminorticksvisible=true,
+        )
+
+        leroy_legend = ppLeroy2008Transition!(f; linewidth, label="Leroy+08")
+        sun22_legend = ppSun2022Band!(f, :Rmol_vs_St; linewidth, label="Sun+22")
+
+        for (j, (x, y)) in enumerate(rmol_points)
+            lines!(ax, x, y; color=ring(colors, j))
+        end
+
+        Makie.Legend(
+            f[2, 1],
+            [sun22_legend[1]..., leroy_legend[1]...],
+            [sun22_legend[2]..., leroy_legend[2]...];
+            nbanks=2,
+            halign=:left,
+        )
+
+        ############################################################################################
+        # Bottom right: resolved molecular Kennicutt-Schmidt law
+        ############################################################################################
+
+        ax = CairoMakie.Axis(
+            f[2, 2];
+            xlabel=L"\log_{10} \, \Sigma_\mathrm{H2} \, / \, \mathrm{M_\odot \, pc^{-2}}",
+            ylabel=L"\log_{10} \, \Sigma_\mathrm{SFR} \, / \, \mathrm{M_\odot \, yr^{-1} \, kpc^{-2}}",
+            limits=ks_limits,
+            xticks=ceil(Int, ks_limits[1]):floor(Int, ks_limits[2]),
+            yticks=ceil(Int, ks_limits[3]):floor(Int, ks_limits[4]),
+        )
+
+        for (j, (x, y)) in enumerate(ks_points)
+            scatter!(ax, x, y; color=ring(colors, j), marker=ring(markers, j))
+        end
+
+        sun23_legend = ppSun2023!(
+            f;
+            merge((; x_unit=u"Msun * pc^-2", y_unit=u"Msun * yr^-1 * kpc^-2"), ks_pp_kwargs)...,
+        )
+
+        # Same label style as the other panels
+        ks_elements = [sun23_legend[1]...]
+        ks_labels   = ["Sun+23"]
+
+        if !isnothing(sim_labels)
+
+            sim_markers = [
+                MarkerElement(; color=ring(colors, j), marker=ring(markers, j), markersize=20)
+                for j in eachindex(simulation_paths)
+            ]
+
+            ks_elements = [sim_markers..., ks_elements...]
+            ks_labels   = [sim_labels..., ks_labels...]
+
+        end
+
+        Makie.Legend(f[2, 2], ks_elements, ks_labels; halign=:left)
+
+        save(joinpath(output_path, "gas_observations.png"), f)
+
+    end
+
+    return nothing
+
+end
