@@ -10684,7 +10684,7 @@ function compareGasObservations(
             f[2, 1],
             [sun22_legend[1]..., leroy_legend[1]...],
             [sun22_legend[2]..., leroy_legend[2]...];
-            nbanks=2,
+            nbanks=1,
             halign=:left,
         )
 

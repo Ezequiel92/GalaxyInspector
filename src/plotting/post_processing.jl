@@ -1816,17 +1816,19 @@ function ppSun2023!(
     # Load table A1 from Sun et al. 2023
     ################################################################################################
 
-    raw_data = CSV.read(
-        SUN2023_DATA_PATH,
-        DataFrame;
-        delim=' ',
-        skipto=58,
-        header=false,
-        ignorerepeated=true,
-        on_error=:collect,
-    )
+    lines = readlines(SUN2023_DATA_PATH)
 
-    clean_data = ifelse.(raw_data .=== missing, Inf, raw_data)
+    # The table is fixed-width with blanks for missing values, so it has to be read using
+    # the byte ranges listed in its header (lines 16 to 56). The data starts at line 58
+    ranges = [parse(Int, line[1:4]):parse(Int, line[6:8]) for line in lines[16:56]]
+
+    # The first column is the galaxy name, the rest are numbers (missing values are set to Inf)
+    clean_data = DataFrame(:Column1 => [strip(line[ranges[1]]) for line in lines[58:end]])
+    for (i, range) in enumerate(ranges[2:end])
+        clean_data[!, "Column$(i + 1)"] = [
+            something(tryparse(Float64, line[range]), Inf) for line in lines[58:end]
+        ]
+    end
 
     # Shift in the column indices correspondig to each SFR calibration
     sfr_calibrations = Dict(:Halpha => 0, :FUV => 2, :AV_corrected_Halpha => 4)
@@ -1835,7 +1837,7 @@ function ppSun2023!(
     h2_prescriptions = Dict(:S20 => 0, :Mw => 2, :B13 => 4, :G20 => 6)
 
     # List of available galaxies
-    galaxies = unique(raw_data[:, 1])
+    galaxies = unique(clean_data[:, 1])
 
     ################################################################################################
     # Find the target galaxy and read its values
@@ -1879,8 +1881,8 @@ function ppSun2023!(
     end
 
     # Delete missing data
-    filter = x -> isnan(x) || isinf(x)
-    idxs   = map(filter, x_data) ∪ map(filter, y_data)
+    invalid = x -> isnan(x) || isinf(x)
+    idxs    = map(invalid, x_data) ∪ map(invalid, y_data)
 
     if galaxy == :main
         # Compute the depletion time
