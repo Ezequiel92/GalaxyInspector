@@ -1776,7 +1776,7 @@ Draw a scatter plot of the SFR surface density vs. molecular surface density (mo
 # Arguments
 
   - `figure::Makie.Figure`: Makie figure.
-  - `galaxy::Union{String,Symbol}=:main`: Target galaxy. The options are:
+  - `galaxy::Union{String,Symbol}=:all`: Target galaxy. The options are:
 
       + One of the 80 galaxies in the dataset, e.g. "ESO097-013", "IC1954", "IC5273", "NGC1546", "NGC1559", "NGC1566", etc. For a full list see the reference below.
       + :main: Every galaxy with $-2.0 < \log_{10}(t_\mathrm{dep} \, / \, \mathrm{Gyr}) < 2.0$, where $t_\mathrm{dep} = \Sigma_\mathrm{H_2} / \Sigma_\mathrm{SFR}$ is the depletion time.
@@ -1802,7 +1802,7 @@ J. Sun et al. (2023). *Star Formation Laws and Efficiencies across 80 Nearby Gal
 """
 function ppSun2023!(
     figure::Makie.Figure;
-    galaxy::Union{String,Symbol}=:main,
+    galaxy::Union{String,Symbol}=:all,
     sfr_calibration::Symbol=:Halpha,
     h2_prescription::Symbol=:S20,
     x_unit::Unitful.Units=u"Msun * pc^-2",
